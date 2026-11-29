@@ -115,6 +115,10 @@ curl -H "X-Hub-Token: $T" 127.0.0.1:2424/api/apps/1/sessions          # Hub 밖 
 
 - **task**: `type`(feature, bug, chore), `assignee`(claude, me), `priority`(1~3), `dueDate`, `stage`, `repoId`. 버그 정보는 `bug: {severity, steps, expected, actual, env, version}`. 내 할 일은 리뷰 없이 `done`으로 가고 runner가 실행하지 않는다.
 - **앱**: `description`, `links`, `stack`, `lifecycle`(developing, operating, paused, archived), `stages`(기본 6단계, 앱마다 편집), `stage`, `checkCmd`(push 전 검사, 실패하면 PR 안 만듦), `worktreeRoot`.
+- **앱 아이콘**: 그림 → 이모지(`iconEmoji`, `PATCH /api/apps/:id`) → 앱 코드 글자 순으로 보인다. 그림은 `~/.hub/files/`에 복사해 두고 `apps.icon_file`에 저장 이름만 둔다(DB 백업에는 그림이 들어가지 않는다).
+  - `PUT /api/apps/:id/icon?name=x.png`(본문은 파일 바이트, 2MB, png·jpg·webp·gif·svg·ico), `DELETE /api/apps/:id/icon`
+  - `GET /api/apps/:id/icon/candidates`: 앱 폴더에서 아이콘 후보 찾기(iOS 1024 → 스토어 512 → 앱 아이콘 → 웹 아이콘 → 안드로이드 → 파비콘, Flutter·Expo 기본 아이콘은 뺀다). `POST /api/apps/:id/icon/from-repo {path}`로 고른다.
+  - `POST /api/apps`로 앱을 등록할 때 아이콘이 없으면 가장 알맞은 후보를 자동으로 채운다.
 - **저장소 목록**: 앱 폴더가 git 저장소면 그 하나, 아니면 바로 아래 git 저장소들을 찾는다(`POST /api/apps/:id/repos/detect`, 시작할 때 자동). 저장소가 여러 개인 앱은 task에 `repoId`를 정해야 실행된다.
 - **배포**: `GET /api/apps/:id/deployments`. Hub가 5분마다 GitHub에서 가져온다(Railway·Vercel이 남긴 배포 기록, 저장소 `deployRules`에 정한 Actions 워크플로). 워크플로 규칙은 처음에 이름으로 짐작해 넣고(`PATCH /api/repos/:id`로 고친다), 지금 바로는 `POST /api/deployments/sync`. 리뷰 중인 task의 PR이 머지되면 task를 `done`으로 바꾼다. 스토어 제출처럼 GitHub에 없는 배포는 `POST /api/apps/:id/deployments`나 MCP `record_deploy`.
 - **히스토리**: task·실행·기획·단계·진행 상태·배포·메모가 `activities`에 쌓인다. 직접 메모는 `POST /api/apps/:id/activities {summary}`.

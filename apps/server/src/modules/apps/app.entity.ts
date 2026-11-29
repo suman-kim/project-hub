@@ -73,6 +73,14 @@ export class App {
   @Column({ type: 'varchar', length: 12, default: 'developing' })
   lifecycle: AppLifecycle;
 
+  /** 앱 아이콘 이모지. 아이콘 이미지(iconFile)가 없을 때 쓴다 */
+  @Column({ name: 'icon_emoji', type: 'varchar', length: 16, nullable: true, comment: '앱 아이콘 이모지. 아이콘 이미지가 없을 때 쓴다' })
+  iconEmoji: string | null;
+
+  /** 아이콘 이미지의 ~/.hub/files/ 안 저장 이름 (<uuid><확장자>) */
+  @Column({ name: 'icon_file', type: 'varchar', length: 64, nullable: true, comment: '아이콘 이미지의 ~/.hub/files/ 안 저장 이름 (<uuid><확장자>). 올리거나 저장소에서 복사한 것' })
+  iconFile: string | null;
+
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt: Date;
 

@@ -45,6 +45,22 @@ export interface AppDto {
   /** 현재 단계 key */
   stage: string | null;
   lifecycle: AppLifecycle;
+  /** 앱 아이콘 이모지. iconUrl이 없을 때 쓴다 */
+  iconEmoji: string | null;
+  /** 아이콘 이미지 주소 (바뀔 때마다 주소도 바뀐다). 없으면 null → 이모지, 그것도 없으면 앱 코드 글자 */
+  iconUrl: string | null;
+}
+
+/** 앱 저장소 안에서 찾은 아이콘 후보 하나 */
+export interface AppIconCandidateDto {
+  /** 앱 폴더(repo_path) 기준 상대 경로 */
+  path: string;
+  /** 어떤 종류의 아이콘인지 (예: iOS 앱 아이콘, 웹 아이콘) */
+  label: string;
+  /** 파일 크기 (바이트) */
+  size: number;
+  /** 후보 미리보기 주소 */
+  previewUrl: string;
 }
 
 export interface AppStage {

@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react';
+import { AppIcon } from '../components/AppIcon';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import type { AppDto, AppLifecycle, AppOverviewDto, DeploymentDto } from '@hub/shared';
 import { APP_LIFECYCLES } from '@hub/shared';
@@ -133,14 +134,17 @@ function AppHeader({ app }: { app: AppDto }) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', gap: '12px 16px' }}>
-        <span style={{ minWidth: 44, height: 44, padding: '0 8px', flex: 'none', borderRadius: 10, border: '1px solid var(--line-strong)', background: 'var(--surface)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'var(--mono)', fontSize: 14, fontWeight: 600, color: 'var(--text-2)' }}>
-          {app.code}
-        </span>
+        <AppIcon app={app} size={44} />
         <div style={{ flex: '1 1 260px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 6 }}>
           <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px 10px' }}>
             <h1 className="page-title" style={{ lineHeight: 1.25 }}>
               {app.name}
             </h1>
+            {(app.iconUrl || app.iconEmoji) && (
+              <span title="앱 코드 (task ID 앞부분)" style={{ fontFamily: 'var(--mono)', fontSize: 12, fontWeight: 600, color: 'var(--text-3)', padding: '2px 6px', borderRadius: 6, border: '1px solid var(--line)' }}>
+                {app.code}
+              </span>
+            )}
             <div style={{ position: 'relative' }}>
               <button
                 type="button"

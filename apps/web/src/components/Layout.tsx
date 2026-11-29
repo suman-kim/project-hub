@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
+import { AppIcon } from './AppIcon';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import type { AppStatusDto, UsageDto } from '@hub/shared';
@@ -80,6 +81,10 @@ function useNavBadges(): Partial<Record<MenuKey, NavBadge>> {
 interface SideApp {
   code: string;
   name: string;
+  /** 아이콘 이미지 주소 */
+  iconUrl: string | null;
+  /** 아이콘 이모지 */
+  iconEmoji: string | null;
   lifecycle: AppStatusDto['lifecycle'];
   dot: AppStatusDto['signals']['dot'];
 }
@@ -89,7 +94,7 @@ function useSideApps(): { live: SideApp[]; archived: SideApp[] } {
   const status = useAppStatus();
   const list: SideApp[] = (apps.data ?? []).map((a) => {
     const st = status.data?.find((s) => s.code === a.code);
-    return { code: a.code, name: a.name, lifecycle: st?.lifecycle ?? a.lifecycle, dot: st?.signals.dot ?? 'ok' };
+    return { code: a.code, name: a.name, iconUrl: a.iconUrl, iconEmoji: a.iconEmoji, lifecycle: st?.lifecycle ?? a.lifecycle, dot: st?.signals.dot ?? 'ok' };
   });
   return { live: list.filter((a) => a.lifecycle !== 'archived'), archived: list.filter((a) => a.lifecycle === 'archived') };
 }
@@ -176,26 +181,7 @@ function AppButton({ a, current, archived, onClick, big, mini }: { a: SideApp; c
       className={`side-app${big ? ' side-app-big' : ''}`}
       style={{ color: archived ? 'var(--text-2)' : 'var(--text)', ...(mini ? { justifyContent: 'center', padding: '6px 0', position: 'relative' } : {}) }}
     >
-      <span
-        style={{
-          minWidth: big ? 28 : 26,
-          height: big ? 28 : 26,
-          padding: '0 4px',
-          flexShrink: 0,
-          borderRadius: 6,
-          border: `1px ${archived ? 'dashed' : 'solid'} ${current ? 'var(--accent)' : 'var(--line-strong)'}`,
-          background: 'var(--surface)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          fontFamily: 'var(--mono)',
-          fontSize: 10,
-          fontWeight: 500,
-          color: archived ? 'var(--text-3)' : 'var(--text-2)',
-        }}
-      >
-        {a.code}
-      </span>
+      <AppIcon app={a} size={big ? 28 : 26} dashed={archived} current={current} />
       {!mini && (
         <span className="ellipsis" style={{ fontSize: big ? 15 : 14, fontWeight: current ? 600 : 400 }}>
           {a.name}

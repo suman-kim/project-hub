@@ -65,8 +65,13 @@ export const api = {
   patch: <T>(path: string, body: unknown) => request<T>('PATCH', path, body),
   put: <T>(path: string, body: unknown) => request<T>('PUT', path, body),
   del: <T>(path: string) => request<T>('DELETE', path),
-  /** 파일 바이트를 그대로 POST한다 */
-  upload: <T>(path: string, file: Blob) => request<T>('POST', path, file),
+  /**
+   * 파일 바이트를 그대로 보낸다
+   * @param path 주소 (파일 이름은 ?name=으로)
+   * @param file 보낼 파일
+   * @param method 기본 POST, 하나뿐인 것을 바꿀 때는 PUT
+   */
+  upload: <T>(path: string, file: Blob, method: 'POST' | 'PUT' = 'POST') => request<T>(method, path, file),
 };
 
 /** 화면에 보여 줄 오류 문장 */
