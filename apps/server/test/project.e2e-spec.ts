@@ -537,6 +537,76 @@ describe('통합 관리 (X1) e2e', () => {
     });
   });
 
+  describe('앱 아이콘', () => {
+    // 1x1 투명 PNG
+    const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64');
+
+    it('등록할 때 저장소의 아이콘을 채우고, 후보에서 고르고, 올리고, 지운다', async () => {
+      // iOS 1024 아이콘, 웹 파비콘, node_modules 안 아이콘(무시), 앱 폴더 밖을 가리키는 링크가 있는 저장소
+      const repo = join(root, 'projects', 'icon-app');
+      const iosDir = join(repo, 'app', 'ios', 'Runner', 'Assets.xcassets', 'AppIcon.appiconset');
+      mkdirSync(iosDir, { recursive: true });
+      writeFileSync(join(iosDir, 'Icon-App-1024x1024@1x.png'), PNG);
+      mkdirSync(join(repo, 'web', 'public'), { recursive: true });
+      writeFileSync(join(repo, 'web', 'public', 'favicon.svg'), '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>');
+      mkdirSync(join(repo, 'node_modules', 'x'), { recursive: true });
+      writeFileSync(join(repo, 'node_modules', 'x', 'icon.png'), PNG);
+      writeFileSync(join(root, 'outside.png'), PNG);
+
+      const created = (await http.post('/api/apps').set(auth).send({ code: 'IC', name: '아이콘 앱', repoPath: repo }).expect(201)).body;
+      expect(created.iconUrl).toMatch(new RegExp(`^/api/apps/${created.id}/icon\\?v=`));
+      expect(created.iconEmoji).toBeNull();
+      const first = await http.get(created.iconUrl).set(auth).expect(200);
+      expect(first.headers['content-type']).toBe('image/png');
+      expect(first.headers['content-security-policy']).toContain('sandbox');
+
+      // 후보: iOS 아이콘이 먼저, node_modules는 빠진다
+      const cands = (await http.get(`/api/apps/${created.id}/icon/candidates`).set(auth).expect(200)).body;
+      expect(cands.map((c: { path: string }) => c.path)).toEqual(['app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-1024x1024@1x.png', 'web/public/favicon.svg']);
+      expect(cands[0]).toMatchObject({ label: 'iOS 앱 아이콘', size: PNG.length });
+      const prev = await http.get(cands[1].previewUrl).set(auth).expect(200);
+      expect(prev.headers['content-type']).toContain('image/svg+xml');
+      expect(prev.headers['content-security-policy']).toContain('sandbox');
+
+      // 후보에서 고르면 주소가 바뀐다
+      const picked = (await http.post(`/api/apps/${created.id}/icon/from-repo`).set(auth).send({ path: 'web/public/favicon.svg' }).expect(201)).body;
+      expect(picked.iconUrl).not.toBe(created.iconUrl);
+      // 앱 폴더 밖, 그림 아닌 파일은 거절
+      await http.post(`/api/apps/${created.id}/icon/from-repo`).set(auth).send({ path: '../outside.png' }).expect(400);
+      await http.get(`/api/apps/${created.id}/icon/candidates/preview?path=${encodeURIComponent('../outside.png')}`).set(auth).expect(400);
+      await http.post(`/api/apps/${created.id}/icon/from-repo`).set(auth).send({ path: '../../outside.png' }).expect(400);
+      await http.post(`/api/apps/${created.id}/icon/from-repo`).set(auth).send({ path: '/etc/hosts.png' }).expect(400);
+      await http.post(`/api/apps/${created.id}/icon/from-repo`).set(auth).send({ path: 'README.md' }).expect(400);
+
+      // 올리기: 확장자만 png인 다른 파일은 거절
+      await http.put(`/api/apps/${created.id}/icon?name=x.png`).set(auth).set('Content-Type', 'application/octet-stream').send(Buffer.from('not png')).expect(400);
+      await http.put(`/api/apps/${created.id}/icon?name=x.txt`).set(auth).set('Content-Type', 'application/octet-stream').send(PNG).expect(400);
+      const up = (await http.put(`/api/apps/${created.id}/icon?name=${encodeURIComponent('내 아이콘.png')}`).set(auth).set('Content-Type', 'application/octet-stream').send(PNG).expect(200)).body;
+      expect(up.iconUrl).not.toBe(picked.iconUrl);
+      // 전 파일은 지워진다: Hub 폴더의 아이콘 파일은 하나뿐
+      const files = readdirSync(join(root, 'hub-home', 'files'));
+      expect(files.filter((f) => f.startsWith(up.iconUrl.split('v=')[1]))).toHaveLength(1);
+
+      // 이모지는 PATCH로. 빈 값은 지움
+      expect((await http.patch(`/api/apps/${created.id}`).set(auth).send({ iconEmoji: '🧾' }).expect(200)).body.iconEmoji).toBe('🧾');
+      await http.patch(`/api/apps/${created.id}`).set(auth).send({ iconEmoji: 'x'.repeat(17) }).expect(400);
+
+      // 이미지를 지우면 이모지만 남는다
+      const removed = (await http.delete(`/api/apps/${created.id}/icon`).set(auth).expect(200)).body;
+      expect(removed).toMatchObject({ iconUrl: null, iconEmoji: '🧾' });
+      await http.get(`/api/apps/${created.id}/icon`).set(auth).expect(404);
+      expect((await http.patch(`/api/apps/${created.id}`).set(auth).send({ iconEmoji: '' }).expect(200)).body.iconEmoji).toBeNull();
+    });
+
+    it('저장소에 아이콘이 없으면 비워 둔다', async () => {
+      const repo = join(root, 'projects', 'no-icon-app');
+      mkdirSync(repo, { recursive: true });
+      const created = (await http.post('/api/apps').set(auth).send({ code: 'NI', name: '아이콘 없는 앱', repoPath: repo }).expect(201)).body;
+      expect(created).toMatchObject({ iconUrl: null, iconEmoji: null });
+      expect((await http.get(`/api/apps/${created.id}/icon/candidates`).set(auth).expect(200)).body).toEqual([]);
+    });
+  });
+
   describe('규칙 화면의 CLAUDE.md', () => {
     it('전역·앱 폴더·다른 곳의 저장소 CLAUDE.md를 보여 주고, 열었을 때와 바뀌었으면 덮어쓰지 않는다', async () => {
       await http.post(`/api/apps/${ids.MR}/repos/detect`).set(auth).expect(201);

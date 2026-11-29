@@ -5,6 +5,7 @@ import type { CostSummaryDto, RunListItemDto, SessionViewDto } from '@hub/shared
 import { api } from '../api/client';
 import { useAllSessions, useApps, useAppStatus } from '../api/queries';
 import { useTaskContext } from '../api/taskContext';
+import { AppIcon } from '../components/AppIcon';
 import { CodeBox, Skeleton } from '../components/ui';
 import { ago, isoDay, money } from '../lib/format';
 import { DOT_COLOR, LIFE, TASK_ST, tone } from '../lib/labels';
@@ -125,6 +126,9 @@ export function ProjectCards() {
   const { appFilter } = usePrefs();
   const navigate = useNavigate();
   const status = useAppStatus();
+  const apps = useApps();
+  // 상태 목록에는 아이콘이 없어서 앱 목록에서 찾는다
+  const iconOf = (code: string, name: string) => apps.data?.find((x) => x.code === code) ?? { code, name };
   const ctx = useTaskContext();
   const sessions = useAllSessions().data ?? [];
   const list = (status.data ?? []).filter((a) => a.lifecycle !== 'archived' && inApp(a.code, appFilter));
@@ -142,6 +146,7 @@ export function ProjectCards() {
         return (
           <button key={a.code} type="button" onClick={() => navigate(`/apps/${a.code}`)} className="list-item" style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: '14px 16px', borderRadius: 12, border: '1px solid var(--line)', background: 'var(--surface)', color: 'var(--text)', textAlign: 'left', cursor: 'pointer', minWidth: 0 }}>
             <span style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+              <AppIcon app={iconOf(a.code, a.name)} size={24} />
               <span aria-hidden="true" className="dot" style={{ background: DOT_COLOR[sg.dot] }} />
               <span className="ellipsis" style={{ fontSize: 15, fontWeight: 700 }}>
                 {a.name}

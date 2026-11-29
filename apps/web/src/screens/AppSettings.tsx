@@ -1,4 +1,5 @@
 import { Select } from '../components/Select';
+import { AppIconSection } from './AppIconSection';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -163,6 +164,7 @@ export function AppSettings({ app }: { app: AppDto }) {
         </div>
       )}
       <OriginSection app={app} />
+      <AppIconSection app={app} />
 
       <Section title="기본" dirty={['name', 'defaultBranch', 'repoPath', 'worktreeRoot', 'folderNames', 'setupCmd', 'checkCmd'].some((k) => dirty(k as keyof AppDto))}>
         <Grid>

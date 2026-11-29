@@ -30,6 +30,9 @@ export function toAppDto(app: App): AppDto {
     stages: app.stages,
     stage: app.stage,
     lifecycle: app.lifecycle,
+    iconEmoji: app.iconEmoji ?? null,
+    // 저장 이름이 바뀌면 주소도 바뀌어 브라우저 캐시가 새 그림을 받는다
+    iconUrl: app.iconFile ? `/api/apps/${app.id}/icon?v=${app.iconFile.slice(0, 8)}` : null,
   };
 }
 
@@ -129,6 +132,21 @@ export class AppsService {
       });
     }
     return saved;
+  }
+
+  /**
+   * 아이콘 이미지 저장 이름을 바꾸고 화면에 알린다. 파일 자체는 AppIconService가 다룬다.
+   * @param id 앱 id
+   * @param iconFile 새 저장 이름. null이면 이미지 없음
+   * @returns 저장한 앱과 바뀌기 전 저장 이름 (지울 파일)
+   */
+  async setIconFile(id: number, iconFile: string | null): Promise<{ app: App; previous: string | null }> {
+    const app = await this.get(id);
+    const previous = app.iconFile;
+    app.iconFile = iconFile;
+    const saved = await this.repo.save(app);
+    this.events.emit('app.updated', { app: toAppDto(saved) });
+    return { app: saved, previous };
   }
 
   async findByCwd(cwd: string): Promise<App | null> {

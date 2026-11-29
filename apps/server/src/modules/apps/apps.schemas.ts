@@ -40,6 +40,8 @@ export const createAppSchema = z.object({
   stages: stagesSchema.optional(),
   stage: z.string().nullable().optional(),
   lifecycle: z.enum(APP_LIFECYCLES).optional(),
+  /** 앱 아이콘 이모지. 빈 값이나 null이면 지운다 */
+  iconEmoji: z.preprocess((v) => (typeof v === 'string' && !v.trim() ? null : v), z.string().trim().max(16, '이모지는 16자까지예요').nullable()).optional(),
 });
 export type CreateAppInput = z.infer<typeof createAppSchema>;
 

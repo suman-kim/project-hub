@@ -1,11 +1,15 @@
 import { Body, Controller, Get, Param, ParseIntPipe, Patch, Post } from '@nestjs/common';
 import { ZodPipe } from '../../common/zod.pipe';
+import { AppIconService } from './app-icon.service';
 import { AppsService, toAppDto } from './apps.service';
 import { createAppSchema, CreateAppInput, updateAppSchema, UpdateAppInput } from './apps.schemas';
 
 @Controller('api/apps')
 export class AppsController {
-  constructor(private readonly apps: AppsService) {}
+  constructor(
+    private readonly apps: AppsService,
+    private readonly icons: AppIconService,
+  ) {}
 
   @Get()
   async list() {
@@ -14,7 +18,8 @@ export class AppsController {
 
   @Post()
   async create(@Body(new ZodPipe(createAppSchema)) body: CreateAppInput) {
-    return toAppDto(await this.apps.create(body));
+    // 저장소에 아이콘 그림이 있으면 등록할 때 바로 채운다
+    return toAppDto(await this.icons.autoFill(await this.apps.create(body)));
   }
 
   @Patch(':id')
