@@ -71,7 +71,8 @@ describe('브랜치 slug와 프롬프트', () => {
     expect(p).toContain('## task LK-7: 배포');
     expect(p).toContain('## 기획 명세: 기획');
     expect(p).toContain('"LK-7: "로 시작');
-    expect(p).toContain('push, PR 생성, Hub task 상태 변경은 하지 않는다');
+    expect(p).toContain('이 실행은 Hub runner가 띄웠다');
+    expect(p).not.toContain('PR 생성');
   });
 });
 

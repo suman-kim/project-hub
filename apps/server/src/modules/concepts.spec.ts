@@ -80,7 +80,7 @@ describe('새 앱 기획 프롬프트', () => {
 });
 
 describe('새 앱 시작 세션', () => {
-  it('첫 메시지에 디자인 먼저, hub 브랜치, PR 순서가 들어간다', () => {
+  it('첫 메시지에 디자인 먼저, 구현, 작업 규칙대로 PR 순서가 들어간다', () => {
     const p = buildBootstrapPrompt({
       app: { code: 'TL', name: '공구함' },
       oneLiner: '이웃끼리 공구를 빌려 쓰는 앱',
@@ -93,8 +93,10 @@ describe('새 앱 시작 세션', () => {
     });
     expect(p).toContain('- TL-2 대여 (M) · 먼저: TL-1');
     expect(p).toContain('1. UI 디자인');
-    expect(p).toContain('`hub/TL-1-<영문 slug>` 브랜치');
-    expect(p).toContain('main에 직접 커밋하거나 push하지 않는다');
+    expect(p).toContain('2. 첫 task TL-1 "뼈대"를 구현');
+    // 브랜치·PR 절차는 Hub 작업 규칙 한 곳에만 둔다
+    expect(p).toContain('작업 규칙(~/.claude/rules/hub-rules.md)대로');
+    expect(p).not.toContain('gh pr create');
   });
 
   it('신뢰 등록은 다른 항목을 지키고, 기존 항목은 덮지 않고 합친다', () => {
