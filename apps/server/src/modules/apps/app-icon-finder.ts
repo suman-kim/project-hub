@@ -70,6 +70,8 @@ const DEFAULT_ICON_MD5 = new Set([
   // Expo(create-expo-app) 템플릿의 assets/icon.png, assets/favicon.png
   'cb975bba2216ce10a60e6c0ffe9941a2',
   'd9f444efbdfbe7931aa93beada07318a',
+  // Vite(create-vite) 템플릿의 public/favicon.svg (보라색 번개)
+  '7e840862161341271697daa99a40d76b',
 ]);
 
 /**
