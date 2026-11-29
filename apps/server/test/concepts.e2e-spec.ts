@@ -189,7 +189,7 @@ describe('새 앱 기획 e2e', () => {
       // 폴더와 첫 커밋, 원격 main
       const dir = join(projects, 'new-web');
       expect(readFileSync(join(dir, 'docs', 'concept.md'), 'utf8')).toContain('## 비슷한 서비스\n- [경쟁 서비스](https://example.com): 더 단순하다');
-      expect(readFileSync(join(dir, 'CLAUDE.md'), 'utf8')).toContain('main에 직접 커밋하거나 push하지 않는다');
+      expect(readFileSync(join(dir, 'CLAUDE.md'), 'utf8')).toContain('브랜치·PR은 Hub 작업 규칙(~/.claude/rules/hub-rules.md)을 따른다');
       expect(git(dir, 'log', '--format=%s')).toBe(`NW: 프로젝트 시작 (Hub 기획 #${id})`);
       expect(git(dir, 'ls-remote', '--heads', 'origin', 'main')).toContain('refs/heads/main');
 

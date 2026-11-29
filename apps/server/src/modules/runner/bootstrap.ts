@@ -29,7 +29,7 @@ export function renderClaudeMd(app: { code: string; name: string }, ideaId: numb
     `# ${app.name} (${app.code})`,
     '',
     `- 기획 전문: docs/concept.md (Hub 기획 #${ideaId})`,
-    `- Hub task ID는 \`${app.code}-<번호>\`다. 작업 브랜치는 \`hub/<task ID>-<slug>\`로 만들고 main에 직접 커밋하거나 push하지 않는다.`,
+    `- Hub task ID는 \`${app.code}-<번호>\`다. 브랜치·PR은 Hub 작업 규칙(~/.claude/rules/hub-rules.md)을 따른다.`,
     ...(concept?.techStack ? [`- 기술 스택: ${concept.techStack}`] : []),
     '',
   ].join('\n');
@@ -57,10 +57,9 @@ export function buildBootstrapPrompt(i: BootstrapPromptInput): string {
     '',
     '## 진행 순서',
     '1. UI 디자인: 화면이 있는 앱이면 구현 전에 주요 화면의 UI 디자인부터 만든다. Artifact 도구가 있으면 Design 유형으로 만들고, 없으면 docs/design/에 HTML 시안을 만든다. 링크나 경로를 알려 주고 사용자 확인을 받은 뒤 다음으로 넘어간다. 화면이 없는 앱이면 건너뛴다.',
-    `2. 첫 task ${i.first.id} "${i.first.title}": \`hub/${i.first.id}-<영문 slug>\` 브랜치를 만들어 작업한다. main에 직접 커밋하거나 push하지 않는다.`,
-    '3. 테스트를 돌린 뒤 커밋하고, `git push -u origin <브랜치>`와 `gh pr create`로 PR을 만든다.',
-    `4. Hub가 ${i.first.id}를 doing으로 바꿔 두었다. PR을 만들면 Hub MCP의 update_task_status로 테스트 결과와 PR 링크를 메모에 적고 review로 바꾼다. Hub MCP가 없으면 그 내용을 마지막에 정리해 알려 준다.`,
-    '5. PR을 만들면 무엇을 했는지 요약하고, 다음 task로 넘어갈지 사용자에게 묻는다.',
+    `2. 첫 task ${i.first.id} "${i.first.title}"를 구현하고 테스트를 돌린다. Hub가 ${i.first.id}를 doing으로 바꿔 두었다.`,
+    '3. 브랜치·PR·review 전환은 작업 규칙(~/.claude/rules/hub-rules.md)대로 한다. Hub MCP가 없으면 PR 링크와 테스트 결과를 마지막에 정리해 알려 준다.',
+    '4. PR을 만들면 무엇을 했는지 요약하고, 다음 task로 넘어갈지 사용자에게 묻는다.',
     '',
     '막히거나 결정이 필요하면 추측하지 말고 사용자에게 묻는다.',
   ].join('\n');
