@@ -153,7 +153,7 @@ export function ProjectCards() {
               </span>
               <span style={{ marginLeft: 'auto', flex: 'none', fontSize: 12, color: 'var(--text-3)' }}>{LIFE[a.lifecycle][0]}</span>
             </span>
-            <span style={{ fontSize: 12, color: 'var(--text-2)' }}>단계 {sg.stage ? `${sg.stage.name} (${sg.stage.index + 1}/${sg.stage.total})` : '없음'}</span>
+            <span style={{ fontSize: 12, color: 'var(--text-2)' }}>단계 {sg.stage ? `${sg.stage.name} (${sg.stage.index}/${sg.stage.total})` : '없음'}</span>
             <span style={{ display: 'flex', flexWrap: 'wrap', gap: '2px 12px', fontSize: 13 }}>
               <span>열린 task {open}</span>
               <span style={{ color: review ? 'var(--check)' : undefined }}>리뷰 {review}</span>
