@@ -3,7 +3,7 @@ import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { extname, isAbsolute, join, normalize, sep } from 'node:path';
 import type { AppIconCandidateDto } from '@hub/shared';
 import { HUB_CONFIG, HubConfig } from '../../config/hub-config';
-import { DiskFileStore } from '../mine/doc-files';
+import { DiskFileStore } from '../../common/stored-files';
 import { findIconCandidates, ICON_TYPES, looksLikeImage, MAX_ICON_BYTES } from './app-icon-finder';
 import type { App } from './app.entity';
 import { AppsService } from './apps.service';

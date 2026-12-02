@@ -3,7 +3,7 @@ import type { Request, Response } from 'express';
 import { basename, dirname } from 'node:path';
 import { z } from 'zod';
 import { ZodPipe } from '../../common/zod.pipe';
-import { readUpload } from '../mine/doc-files';
+import { readUpload } from '../../common/stored-files';
 import { MAX_ICON_BYTES } from './app-icon-finder';
 import { AppIconService } from './app-icon.service';
 import { toAppDto } from './apps.service';
