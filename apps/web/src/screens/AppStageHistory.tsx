@@ -1,8 +1,8 @@
 import { Select } from '../components/Select';
 import { useEffect, useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import type { ActivityDto, AppDto, AppOverviewDto, DeployEnv, DeploymentDto, DeployStatus } from '@hub/shared';
-import { DEPLOY_ENVS, DEPLOY_STATUSES, stageEnterOf } from '@hub/shared';
+import type { ActivityDto, AppDto, AppOverviewDto, DeployAudience, DeployEnv, DeploymentDto, DeployStatus } from '@hub/shared';
+import { DEPLOY_AUDIENCE_LABEL, DEPLOY_AUDIENCES, DEPLOY_ENVS, DEPLOY_STATUSES, guessAudience, stageEnterOf } from '@hub/shared';
 import { api } from '../api/client';
 import { useAction } from '../api/mutations';
 import { keys, useActivities, useDeployments, useRepos } from '../api/queries';
@@ -15,6 +15,9 @@ import { ACTOR, DEPLOY_SOURCE, DEPLOY_ST, ENV, tone } from '../lib/labels';
 import { usePrefs } from '../lib/prefs';
 
 // ---- 단계·배포 ----
+
+/** 대상 고르기 칸의 선택지. 빈 값('')은 모름 (HB-65) */
+const AUDIENCE_OPTIONS = [{ value: '', label: '대상 모름' }, ...DEPLOY_AUDIENCES.map((a) => ({ value: a, label: DEPLOY_AUDIENCE_LABEL[a] }))];
 
 export function StageTab({ app, ov }: { app: AppDto; ov: AppOverviewDto | undefined }) {
   const { m } = usePrefs();
@@ -38,6 +41,14 @@ export function StageTab({ app, ov }: { app: AppDto; ov: AppOverviewDto | undefi
     void qc.invalidateQueries({ queryKey: ['deployments'] });
     void qc.invalidateQueries({ queryKey: ['overview'] });
     ui.toast(`${DEPLOY_ST[d.status][0]} → ${DEPLOY_ST[status][0]}`);
+  });
+  // 지난 배포의 대상(내부·비공개 테스트, 공개 출시)을 고친다. 단계 제안이 이것을 본다 (HB-65)
+  const setAudience = useAction(async (d: DeploymentDto, audience: DeployAudience | null) => {
+    await api.patch(`/api/deployments/${d.id}`, { audience });
+    void qc.invalidateQueries({ queryKey: ['deployments'] });
+    void qc.invalidateQueries({ queryKey: ['overview'] });
+    void qc.invalidateQueries({ queryKey: keys.appStatus });
+    ui.toast(`대상: ${audience ? DEPLOY_AUDIENCE_LABEL[audience] : '모름'}`);
   });
 
   const appTasks = ctx.list.filter((t) => t.appCode === app.code);
@@ -204,6 +215,9 @@ export function StageTab({ app, ov }: { app: AppDto; ov: AppOverviewDto | undefi
                     {d.repoName ?? '앱 전체'}
                   </span>
                   <span style={{ flex: 'none', fontSize: 12, padding: '2px 8px', borderRadius: 6, background: 'var(--chip)', color: 'var(--text-2)' }}>{ENV[d.env]}</span>
+                  {d.audience && d.env !== 'store' && (
+                    <span style={{ flex: 'none', fontSize: 12, padding: '2px 8px', borderRadius: 6, background: 'var(--accent-bg)', color: 'var(--accent-ink)' }}>{DEPLOY_AUDIENCE_LABEL[d.audience]}</span>
+                  )}
                   <span className="mono" style={{ flex: 'none', fontSize: 12, color: 'var(--text-2)' }}>
                     {d.version ?? d.sha?.slice(0, 7) ?? ''}
                   </span>
@@ -216,6 +230,19 @@ export function StageTab({ app, ov }: { app: AppDto; ov: AppOverviewDto | undefi
               </span>
               <span style={{ display: 'flex', alignItems: 'center', gap: 10, marginLeft: 'auto', fontSize: 12, color: 'var(--text-3)', whiteSpace: 'nowrap' }}>
                 <span>{DEPLOY_SOURCE[d.source]}</span>
+                {d.env === 'store' && (
+                  // 스토어 배포는 누구에게 나갔는지 여기서 바로 고친다. GitHub에서 가져온 것도 고칠 수 있다
+                  <Select
+                    label="배포 대상"
+                    size="sm"
+                    value={d.audience ?? ''}
+                    disabled={setAudience.busy}
+                    onChange={(v) => void setAudience.run(d, (v || null) as DeployAudience | null)}
+                    menuWidth={150}
+                    options={AUDIENCE_OPTIONS}
+                    style={{ minHeight: 32, padding: '0 8px 0 10px', fontSize: 12, color: d.audience ? 'var(--text)' : 'var(--text-3)' }}
+                  />
+                )}
                 {editable ? (
                   <Select<DeployStatus>
                     label="배포 상태"
@@ -256,7 +283,20 @@ function RecordDeployDialog({ app, onClose }: { app: AppDto; onClose(): void }) 
   const ui = useUi();
   const qc = useQueryClient();
   const repos = useRepos(app.id);
-  const [f, setF] = useState<{ env: DeployEnv; status: DeployStatus; version: string; notes: string; url: string; repoId: number | null }>({ env: 'store', status: 'in_progress', version: '', notes: '', url: '', repoId: null });
+  /**
+   * 입력 칸. audience가 undefined면 아직 고르지 않은 것이라 메모에서 짐작한 값을 보여 준다.
+   * null은 '모름'을 고른 것이다 (HB-65)
+   */
+  const [f, setF] = useState<{ env: DeployEnv; status: DeployStatus; version: string; notes: string; url: string; repoId: number | null; audience?: DeployAudience | null }>({
+    env: 'store',
+    status: 'in_progress',
+    version: '',
+    notes: '',
+    url: '',
+    repoId: null,
+  });
+  const guessed = guessAudience(f.notes);
+  const audience = f.audience === undefined ? guessed : f.audience;
   // 저장소가 하나뿐이면 처음부터 그 저장소를 고른다 (서버도 저장소를 빼면 그렇게 남긴다)
   useEffect(() => {
     if (repos.data?.length === 1) setF((v) => (v.repoId === null ? { ...v, repoId: repos.data![0].id } : v));
@@ -270,6 +310,8 @@ function RecordDeployDialog({ app, onClose }: { app: AppDto; onClose(): void }) 
       notes: f.notes.trim() || null,
       url: f.url.trim() || null,
       repoId: f.repoId,
+      // 대상은 스토어 배포에만 남긴다
+      audience: f.env === 'store' ? audience : null,
     });
     void qc.invalidateQueries({ queryKey: ['deployments'] });
     void qc.invalidateQueries({ queryKey: ['overview'] });
@@ -302,8 +344,20 @@ function RecordDeployDialog({ app, onClose }: { app: AppDto; onClose(): void }) 
         )}
       </Grid>
       <Field label="메모">
-        <input className="input" value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} placeholder="App Store 심사 제출" />
+        <input className="input" value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} placeholder="Play 비공개 테스트 1.0.3 심사 제출" />
       </Field>
+      {f.env === 'store' && (
+        <Field
+          label="대상"
+          hint={
+            f.audience === undefined && guessed
+              ? '메모를 보고 골랐어요 · 다르면 바꿔 주세요'
+              : '누구에게 냈는지 고르면 Hub가 단계(테스트·배포)를 정확히 제안해요 · 스토어 등록정보처럼 출시가 아닌 제출은 모름으로 두세요'
+          }
+        >
+          <Select label="대상" value={audience ?? ''} onChange={(v) => setF({ ...f, audience: (v || null) as DeployAudience | null })} options={AUDIENCE_OPTIONS} />
+        </Field>
+      )}
       <Field label="주소" error={urlErr}>
         <input className="input mono" value={f.url} onChange={(e) => setF({ ...f, url: e.target.value })} placeholder="https://" aria-invalid={!!urlErr} />
       </Field>

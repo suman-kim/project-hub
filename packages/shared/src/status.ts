@@ -63,6 +63,35 @@ export function stageEnterOf(s: { key: string; enter?: string | null }): string 
 export const DEPLOY_ENVS = ['production', 'staging', 'development', 'preview', 'store'] as const;
 export type DeployEnv = (typeof DEPLOY_ENVS)[number];
 
+/**
+ * 배포가 누구에게 나갔는지 (HB-65). 주로 스토어 배포에 쓴다. 모르면 null.
+ * internal: 내부 테스트(Play 내부 테스트, TestFlight 내부), closed: 비공개 테스트(Play alpha, TestFlight 외부),
+ * public: 공개 출시(Play 프로덕션, App Store 출시)
+ */
+export const DEPLOY_AUDIENCES = ['internal', 'closed', 'public'] as const;
+export type DeployAudience = (typeof DEPLOY_AUDIENCES)[number];
+
+/** 화면에 보이는 대상 이름 */
+export const DEPLOY_AUDIENCE_LABEL: Record<DeployAudience, string> = {
+  internal: '내부 테스트',
+  closed: '비공개 테스트',
+  public: '공개 출시',
+};
+
+/**
+ * 스토어 배포의 글(메모, 워크플로 이름)에서 대상을 짐작한다. 분명한 낱말이 없으면 null.
+ * '비공개 테스트 빌드를 프로덕션에 올림'처럼 둘 다 있으면 공개 출시로 본다.
+ * @param text 배포 메모나 환경 이름
+ */
+export function guessAudience(text: string | null | undefined): DeployAudience | null {
+  const t = (text ?? '').toLowerCase();
+  if (!t) return null;
+  if (/프로덕션|production|정식 출시|공개 출시|app store 출시/.test(t)) return 'public';
+  if (/비공개 테스트|closed test|alpha|알파|베타|beta|testflight/.test(t)) return 'closed';
+  if (/내부 테스트|internal test|internal track/.test(t)) return 'internal';
+  return null;
+}
+
 export const DEPLOY_STATUSES = ['queued', 'in_progress', 'success', 'failure', 'cancelled', 'inactive'] as const;
 export type DeployStatus = (typeof DEPLOY_STATUSES)[number];
 

@@ -88,16 +88,28 @@ export class OverviewService {
     const lastAt = await this.lastActivityAt(app, repos.map((x) => x.path));
     const quietDays = quietDaysOf(lastAt);
     const stageIdx = app.stage ? app.stages.findIndex((s) => s.key === app.stage) : -1;
-    // 단계 제안에 쓰는 신호: PR이 머지된 task, 성공한 배포 (HB-56)
+    // 단계 제안에 쓰는 신호: PR이 머지된 task, 성공한 배포와 그 대상 (HB-56, HB-65)
     const [facts] = await this.ds.query(
       `SELECT
          (SELECT count(*)::int FROM tasks WHERE app_id = $1 AND status = 'done' AND pr_url IS NOT NULL) AS merged,
-         (SELECT count(*)::int FROM deployments WHERE app_id = $1 AND status = 'success' AND env IN ('production', 'store')) AS live,
+         (SELECT count(*)::int FROM deployments WHERE app_id = $1 AND status = 'success' AND env IN ('production', 'store') AND audience IS NULL) AS live,
+         (SELECT count(*)::int FROM deployments WHERE app_id = $1 AND status = 'success' AND audience IN ('internal', 'closed')) AS tester,
+         (SELECT count(*)::int FROM deployments WHERE app_id = $1 AND status = 'success' AND audience = 'public') AS public,
          (SELECT count(*)::int FROM deployments WHERE app_id = $1 AND status = 'success' AND env IN ('staging', 'preview')) AS trial`,
       [app.id],
     );
     const view = { stages: app.stages, stage: app.stage };
-    const stageHint = toStageHint(view, proposeStage(view, { lifecycle: app.lifecycle, mergedTasks: facts.merged, liveDeploys: facts.live, trialDeploys: facts.trial }));
+    const stageHint = toStageHint(
+      view,
+      proposeStage(view, {
+        lifecycle: app.lifecycle,
+        mergedTasks: facts.merged,
+        liveDeploys: facts.live,
+        testerReleases: facts.tester,
+        publicReleases: facts.public,
+        trialDeploys: facts.trial,
+      }),
+    );
 
     const base: Omit<AppSignals, 'dot' | 'nudge'> = {
       deploy: (await this.deployments.latest(app.id))

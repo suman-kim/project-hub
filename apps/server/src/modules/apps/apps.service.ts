@@ -116,7 +116,7 @@ export class AppsService {
     // 단계를 옮긴 이유. 진행 상태를 '운영 중'으로 바꾸면 단계도 '운영'으로 옮긴다(단계를 함께 보내지 않았을 때, 앞으로만, HB-56)
     let stageReason = opts.stageReason?.trim() || null;
     if (input.lifecycle && input.lifecycle !== before.lifecycle && input.stage === undefined) {
-      const sure = proposeStage({ stages: app.stages, stage: app.stage }, { lifecycle: input.lifecycle, mergedTasks: 0, liveDeploys: 0, trialDeploys: 0 });
+      const sure = proposeStage({ stages: app.stages, stage: app.stage }, { lifecycle: input.lifecycle, mergedTasks: 0, liveDeploys: 0, testerReleases: 0, publicReleases: 0, trialDeploys: 0 });
       if (sure?.sure) {
         app.stage = sure.to[0];
         stageReason = sure.reason;

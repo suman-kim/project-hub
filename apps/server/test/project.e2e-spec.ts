@@ -782,6 +782,56 @@ describe('통합 관리 (X1) e2e', () => {
       const status = (await http.get('/api/apps/status').set(auth).expect(200)).body as Array<{ code: string; signals: { stageHint: unknown } }>;
       expect(status.find((x) => x.code === 'MR')?.signals.stageHint).toBeNull();
     });
+
+    it('배포 대상 (HB-65): 스토어 배포는 대상을 남기고, 공개 출시면 배포 단계를 하나로 제안한다', async () => {
+      // 대상을 빼면 스토어 메모에서 짐작한다
+      const tester = (await call('record_deploy', { app: 'MR', env: 'store', status: 'success', version: '1.0.1', notes: 'Google Play 비공개 테스트(Alpha) 검토 통과' })).json;
+      expect(tester).toMatchObject({ env: 'store', status: 'success', audience: 'closed' });
+      expect((await activities('MR', 'deploy'))[0].summary).toContain('스토어 1.0.1 [비공개 테스트]');
+      // MR은 지금 테스트 단계라 테스터 출시만으로는 제안이 없다. 대상을 모르는 운영 배포가 있어도 '배포'를 내지 않는다
+      await http.post(`/api/apps/${ids.MR}/deployments`).set(auth).send({ env: 'production', status: 'success', environment: '서버 배포' }).expect(201);
+      expect((await http.get(`/api/apps/${ids.MR}/overview`).set(auth).expect(200)).body.signals.stageHint).toBeNull();
+
+      // 화면에서 공개 출시를 남기면 배포 단계 하나만 제안한다
+      const pub = (await http.post(`/api/apps/${ids.MR}/deployments`).set(auth).send({ env: 'store', status: 'success', version: '1.0.2', audience: 'public' }).expect(201)).body;
+      expect(pub.audience).toBe('public');
+      const hint = (await http.get(`/api/apps/${ids.MR}/overview`).set(auth).expect(200)).body.signals.stageHint;
+      expect(hint).toEqual({ to: [{ key: 'deploy', name: '배포' }], reason: '공개 출시가 1번 성공했어요' });
+
+      // 지난 기록의 대상을 고칠 수 있다. 모름(null)으로 바꾸면 제안도 사라진다
+      const fixed = (await http.patch(`/api/deployments/${pub.id}`).set(auth).send({ audience: null }).expect(200)).body;
+      expect(fixed.audience).toBeNull();
+      expect((await http.get(`/api/apps/${ids.MR}/overview`).set(auth).expect(200)).body.signals.stageHint).toBeNull();
+      await http.patch(`/api/deployments/${pub.id}`).set(auth).send({ audience: 'everyone' }).expect(400);
+      const list = (await http.get(`/api/apps/${ids.MR}/deployments?env=store`).set(auth).expect(200)).body as Array<{ version: string; audience: string | null }>;
+      expect(list.map((d) => [d.version, d.audience])).toEqual(expect.arrayContaining([['1.0.1', 'closed'], ['1.0.2', null]]));
+    });
+
+    it('마이그레이션 (HB-65): 지난 스토어 기록의 대상을 메모로 채우고, down은 칸을 지운다', async () => {
+      const { DeployAudience1796990000000: Audience } = await import('../src/db/migrations/1796990000000-DeployAudience');
+      const ds = app.get(DataSource);
+      const mk = async (version: string, notes: string, env = 'store') =>
+        (await http.post(`/api/apps/${ids.MR}/deployments`).set(auth).send({ env, status: 'success', version, notes, audience: null }).expect(201)).body.id as number;
+      const closed = await mk('m-closed', 'Play 비공개 테스트(Alpha) 검토 통과');
+      const prod = await mk('m-prod', '비공개 테스트 빌드를 프로덕션 트랙에 올림');
+      const listing = await mk('m-listing', '스토어 등록정보 스크린샷 교체');
+      const server = await mk('m-server', 'production 서버 배포', 'production');
+      const audienceOf = async (id: number) => ((await ds.query('SELECT audience, raw FROM deployments WHERE id = $1', [id])) as Array<{ audience: string | null; raw: Record<string, unknown> }>)[0];
+      const runner = ds.createQueryRunner();
+      try {
+        await new Audience().down(runner);
+        await new Audience().up(runner);
+        expect(await audienceOf(closed)).toMatchObject({ audience: 'closed', raw: { audienceBackfilled: true } });
+        expect((await audienceOf(prod)).audience).toBe('public');
+        expect((await audienceOf(listing)).audience).toBeNull();
+        // 스토어가 아닌 배포는 채우지 않는다
+        expect((await audienceOf(server)).audience).toBeNull();
+        const [comment] = await ds.query(`SELECT col_description('deployments'::regclass, attnum) AS c FROM pg_attribute WHERE attrelid = 'deployments'::regclass AND attname = 'audience'`);
+        expect(comment.c).toContain('비공개 테스트');
+      } finally {
+        await runner.release();
+      }
+    });
   });
 
   describe('규칙 화면의 CLAUDE.md', () => {

@@ -1,9 +1,10 @@
-import { canTransitionRun, canTransitionTask } from '@hub/shared';
+import { canTransitionRun, canTransitionTask, guessAudience } from '@hub/shared';
 import { redactDeep, redactText } from './common/redact';
 import { matchAppByPath } from './modules/apps/apps.service';
 import { currentMonth, summarizeCosts } from './modules/costs/costs.service';
 import { buildContext, ContextInput, stageLines } from './modules/context/build-context';
 import { proposeStage, STAGE_RULES, toStageHint, type StageFacts } from './modules/apps/stage-rules';
+import { audienceFor } from './modules/deployments/deployments.service';
 import { parseFrontmatter, parseMcpList } from './modules/environment/parse';
 import { cleanFileName, contentDisposition, contentTypeOf, fileKindOf } from './common/stored-files';
 import { SecretBox } from './modules/mine/secret-box';
@@ -378,7 +379,7 @@ describe('내 업무 첨부 파일', () => {
 
 describe('단계 규칙 (HB-56)', () => {
   const stages = ['plan', 'design', 'develop', 'test', 'deploy', 'operate'].map((key) => ({ key, name: key }));
-  const none: StageFacts = { lifecycle: 'developing', mergedTasks: 0, liveDeploys: 0, trialDeploys: 0 };
+  const none: StageFacts = { lifecycle: 'developing', mergedTasks: 0, liveDeploys: 0, testerReleases: 0, publicReleases: 0, trialDeploys: 0 };
   const at = (stage: string | null) => ({ stages, stage });
 
   it('진행 상태가 운영 중이면 운영 (확실한 신호)', () => {
@@ -408,7 +409,7 @@ describe('단계 규칙 (HB-56)', () => {
     expect(proposeStage(at('plan'), { ...none, lifecycle: 'paused', liveDeploys: 5 })).toBeNull();
     expect(proposeStage(at('plan'), { ...none, lifecycle: 'archived', mergedTasks: 5 })).toBeNull();
     const custom = { stages: [{ key: 'a', name: '하나' }, { key: 'beta', name: '베타' }], stage: 'a' };
-    expect(proposeStage(custom, { lifecycle: 'operating', mergedTasks: 9, liveDeploys: 9, trialDeploys: 9 })).toBeNull();
+    expect(proposeStage(custom, { ...none, lifecycle: 'operating', mergedTasks: 9, liveDeploys: 9, testerReleases: 9, publicReleases: 9, trialDeploys: 9 })).toBeNull();
   });
 
   it('제안에 단계 이름을 붙인다', () => {
@@ -416,6 +417,40 @@ describe('단계 규칙 (HB-56)', () => {
     expect(toStageHint(view, { to: ['test', 'deploy'], reason: 'r', sure: false })).toEqual({ to: [{ key: 'test', name: '테스트' }, { key: 'deploy', name: '배포' }], reason: 'r' });
     expect(toStageHint(view, null)).toBeNull();
     // 규칙 순서: 뒤쪽 단계 규칙이 먼저
-    expect(STAGE_RULES.map((r) => r.key)).toEqual(['operating', 'live-deploy', 'trial-deploy', 'merged']);
+    expect(STAGE_RULES.map((r) => r.key)).toEqual(['operating', 'public-release', 'tester-release', 'live-deploy', 'trial-deploy', 'merged']);
+  });
+
+  it('배포 대상을 알면 하나로 정한다: 테스터 출시는 테스트, 공개 출시는 배포 (HB-65)', () => {
+    expect(proposeStage(at('design'), { ...none, testerReleases: 4 })).toEqual({ to: ['test'], reason: '테스터에게 낸 배포가 4번 성공했어요', sure: false });
+    expect(proposeStage(at('test'), { ...none, testerReleases: 4, publicReleases: 1 })).toEqual({ to: ['deploy'], reason: '공개 출시가 1번 성공했어요', sure: false });
+    // 공개 출시가 있으면 테스트를 건너 바로 배포
+    expect(proposeStage(at('develop'), { ...none, testerReleases: 4, publicReleases: 1 })?.to).toEqual(['deploy']);
+    // 테스터 출시가 있으면 대상을 모르는 운영 배포(앱 출시 중의 서버 배포 등)로 '배포'를 제안하지 않는다
+    expect(proposeStage(at('test'), { ...none, testerReleases: 4, liveDeploys: 30 })).toBeNull();
+    expect(proposeStage(at('design'), { ...none, testerReleases: 4, liveDeploys: 30 })?.to).toEqual(['test']);
+  });
+});
+
+describe('배포 대상 짐작 (HB-65)', () => {
+  it('스토어 메모의 낱말로 대상을 짐작한다', () => {
+    expect(guessAudience('Google Play 비공개 테스트(Alpha) 1.0.6 검토 통과')).toBe('closed');
+    expect(guessAudience('Play 내부 테스트 첫 출시(2026-11-20)')).toBe('internal');
+    expect(guessAudience('프로덕션 1.0.18 전체 출시')).toBe('public');
+    // 비공개 테스트 빌드를 프로덕션에 올린 것은 공개 출시
+    expect(guessAudience('비공개 테스트 빌드 133을 프로덕션 트랙에 올림')).toBe('public');
+    expect(guessAudience('앱 프로덕션 출시 (안드로이드)')).toBe('public');
+    expect(guessAudience('TestFlight 업로드')).toBe('closed');
+    // 출시가 아닌 제출, 이름만으로는 모르는 워크플로
+    expect(guessAudience('Play 데이터 보안 변경 검토 제출')).toBeNull();
+    expect(guessAudience('App release')).toBeNull();
+    expect(guessAudience(null)).toBeNull();
+  });
+
+  it('새 배포의 대상: 준 값이 먼저, 없으면 스토어 배포만 짐작한다', () => {
+    expect(audienceFor('store', undefined, '비공개 테스트(alpha)')).toBe('closed');
+    expect(audienceFor('store', null, '비공개 테스트(alpha)')).toBeNull();
+    expect(audienceFor('store', 'public', '비공개 테스트(alpha)')).toBe('public');
+    // 서버 운영 배포는 짐작하지 않는다
+    expect(audienceFor('production', undefined, 'Cyphers Meta / production')).toBeNull();
   });
 });
