@@ -14,13 +14,41 @@ domain="gui/$(id -u)"
 port="${HUB_PORT:-2424}"
 
 # launchd는 로그인 셸의 PATH를 모른다. 지금 셸에서 찾은 도구들의 폴더로 PATH를 만든다.
+tools=(node claude gh git docker)
+
+# skip_dir <실행 파일 경로>: launchd PATH에 넣으면 안 되는 폴더인지.
+# cmux 같은 터미널은 세션마다 대리 스크립트 폴더(…/cmux-cli-shims/<세션 ID>)를 PATH 맨 앞에 둔다.
+# 대리 스크립트는 자기 폴더를 뺀 PATH에서 진짜 명령을 찾으므로, launchd PATH에 그 폴더만 들어가면
+# 진짜 명령을 못 찾고 'claude not found in PATH'로 끝난다(HB-58). 세션이 끝나면 폴더도 사라진다.
+skip_dir() {
+  case "$1" in */cmux-cli-shims/*) return 0 ;; *) return 1 ;; esac
+}
+
+# find_bin <명령 이름>: PATH에서 건너뛸 폴더가 아닌 첫 실행 파일 경로를 찍는다. 없으면 1.
+find_bin() {
+  local found
+  while IFS= read -r found; do
+    skip_dir "$found" || { echo "$found"; return 0; }
+  done < <(type -ap "$1")
+  return 1
+}
+
 path=""
-for bin in node claude gh git docker; do
-  found="$(command -v "$bin")" || { echo "$bin 을 찾을 수 없습니다. 설치하거나 PATH를 확인하세요." >&2; exit 1; }
+for bin in "${tools[@]}"; do
+  found="$(find_bin "$bin")" || { echo "$bin 을 찾을 수 없습니다. 설치하거나 PATH를 확인하세요." >&2; exit 1; }
   d="$(dirname "$found")"
   case ":$path:" in *":$d:"*) ;; *) path="${path:+$path:}$d" ;; esac
 done
 path="$path:/usr/bin:/bin:/usr/sbin:/sbin"
+
+# 만든 PATH만으로 도구가 실제로 실행되는지 본다. 다른 PATH에 기대는 대리 스크립트가 섞였으면 여기서 멈춘다.
+for bin in "${tools[@]}"; do
+  if ! env -i HOME="$HOME" PATH="$path" "$bin" --version >/dev/null 2>&1; then
+    echo "launchd에 넣을 PATH로 $bin 을 실행할 수 없습니다 ($(find_bin "$bin")). PATH: $path" >&2
+    exit 1
+  fi
+done
+echo "launchd PATH: $path"
 
 echo "빌드"
 # corepack enable을 하지 않았으면 pnpm 대신 corepack pnpm으로 부른다.
