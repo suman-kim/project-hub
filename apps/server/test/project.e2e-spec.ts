@@ -188,7 +188,7 @@ describe('통합 관리 (X1) e2e', () => {
       expect(list.body.map((x: { id: string }) => x.id)).toEqual([bug.json.id]);
       const kinds = (await activities('SR')).map((a) => `${a.kind}/${a.actor}`);
       expect(kinds).toEqual(expect.arrayContaining(['task.created/claude', 'app.stage/claude', 'deploy/claude', 'deploy/me']));
-      expect((await activities('SR', 'deploy')).map((a) => a.summary)).toEqual(['배포 성공 · 스토어 1.0.0: 심사 제출', '배포 진행 중 · 스토어 1.0.0: 심사 제출']);
+      expect((await activities('SR', 'deploy')).map((a) => a.summary)).toEqual(['배포 성공 · 스토어 1.0.0 (single): 심사 제출', '배포 진행 중 · 스토어 1.0.0 (single): 심사 제출']);
     });
 
     it('단계 목록을 앱마다 바꾸고, 없어진 단계에 묶인 task는 단계 없음이 된다', async () => {
@@ -683,6 +683,48 @@ describe('통합 관리 (X1) e2e', () => {
       const created = (await http.post('/api/apps').set(auth).send({ code: 'NI', name: '아이콘 없는 앱', repoPath: repo }).expect(201)).body;
       expect(created).toMatchObject({ iconUrl: null, iconEmoji: null });
       expect((await http.get(`/api/apps/${created.id}/icon/candidates`).set(auth).expect(200)).body).toEqual([]);
+    });
+  });
+
+  describe('배포 기록의 저장소 (HB-57)', () => {
+    /** 앱의 배포 기록에서 id로 저장소 id를 찾는다 */
+    const repoOf = async (appId: number, id: number) =>
+      ((await http.get(`/api/apps/${appId}/deployments?limit=200`).set(auth).expect(200)).body as Array<{ id: number; repoId: number | null }>).find((d) => d.id === id)?.repoId;
+
+    it('저장소가 하나뿐인 앱은 저장소를 빼도 그 저장소로 남고, 앱 전체(null)를 고르면 그대로 둔다. 여러 개면 앱 전체로 남는다', async () => {
+      const srRepo = (await http.get(`/api/apps/${ids.SR}/repos`).set(auth).expect(200)).body;
+      expect(srRepo).toHaveLength(1);
+      const byMcp = (await call('record_deploy', { app: 'SR', env: 'staging', status: 'success', version: 'hb57-mcp' })).json;
+      expect(await repoOf(ids.SR, byMcp.id)).toBe(srRepo[0].id);
+      const byRest = (await http.post(`/api/apps/${ids.SR}/deployments`).set(auth).send({ env: 'staging', status: 'success', version: 'hb57-rest' }).expect(201)).body;
+      expect(byRest.repoId).toBe(srRepo[0].id);
+      const whole = (await http.post(`/api/apps/${ids.SR}/deployments`).set(auth).send({ env: 'staging', status: 'success', version: 'hb57-whole', repoId: null }).expect(201)).body;
+      expect(whole.repoId).toBeNull();
+      // 저장소가 여러 개면 고를 수 없으니 앱 전체 기록이 된다
+      expect((await http.get(`/api/apps/${ids.MR}/repos`).set(auth).expect(200)).body.length).toBeGreaterThan(1);
+      const multi = (await call('record_deploy', { app: 'MR', env: 'staging', status: 'success', version: 'hb57-multi' })).json;
+      expect(await repoOf(ids.MR, multi.id)).toBeNull();
+    });
+
+    it('마이그레이션: 저장소가 하나뿐인 앱의 저장소 없는 기록만 그 저장소로 옮기고, down은 옮긴 것만 되돌린다', async () => {
+      const { DeployRepoBackfill1796970685000: Backfill } = await import('../src/db/migrations/1796970685000-DeployRepoBackfill');
+      const ds = app.get(DataSource);
+      const srRepo = (await http.get(`/api/apps/${ids.SR}/repos`).set(auth).expect(200)).body[0];
+      const whole = (await http.post(`/api/apps/${ids.SR}/deployments`).set(auth).send({ env: 'staging', status: 'success', version: 'hb57-old', repoId: null }).expect(201)).body;
+      const multi = (await call('record_deploy', { app: 'MR', env: 'staging', status: 'success', version: 'hb57-old-multi' })).json;
+      const runner = ds.createQueryRunner();
+      try {
+        await new Backfill().up(runner);
+        expect(await repoOf(ids.SR, whole.id)).toBe(srRepo.id);
+        expect(await repoOf(ids.MR, multi.id)).toBeNull();
+        await new Backfill().down(runner);
+        expect(await repoOf(ids.SR, whole.id)).toBeNull();
+        // 처음부터 저장소가 있던 기록은 down에서도 그대로다
+        const kept = (await http.get(`/api/apps/${ids.SR}/deployments?limit=200`).set(auth).expect(200)).body as Array<{ version: string; repoId: number | null }>;
+        expect(kept.find((d) => d.version === 'hb57-mcp')?.repoId).toBe(srRepo.id);
+      } finally {
+        await runner.release();
+      }
     });
   });
 

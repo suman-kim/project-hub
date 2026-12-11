@@ -283,7 +283,7 @@ export function createHubMcpServer(deps: HubMcpDeps): McpServer {
         version: z.string().optional(),
         url: z.string().url().optional(),
         notes: z.string().optional(),
-        repo: z.string().optional(),
+        repo: z.string().optional().describe('저장소 이름. 저장소가 하나뿐인 앱은 빼도 그 저장소로 남는다. 여러 개인데 빼면 앱 전체 기록이 된다'),
       },
     },
     ({ app, env, status, version, url, notes, repo }) =>

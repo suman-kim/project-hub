@@ -1,5 +1,5 @@
 import { Select } from '../components/Select';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { ActivityDto, AppDto, AppOverviewDto, DeployEnv, DeploymentDto, DeployStatus } from '@hub/shared';
 import { DEPLOY_ENVS, DEPLOY_STATUSES } from '@hub/shared';
@@ -47,7 +47,8 @@ export function StageTab({ app, ov }: { app: AppDto; ov: AppOverviewDto | undefi
   // 저장소 × 환경 표: 저장소·환경마다 가장 최근 배포
   const latest = ov?.latestDeployments ?? [];
   const envs = DEPLOY_ENVS.filter((e) => latest.some((d) => d.env === e));
-  const repoNames = [...new Set(latest.map((d) => d.repoName ?? d.environment))];
+  // 줄은 저장소마다 하나. 저장소 없이 남긴 기록은 환경과 상관없이 '앱 전체' 한 줄에 모은다 (0 = 저장소 없음)
+  const repoRows = [...new Map(latest.map((d) => [d.repoId ?? 0, d.repoName] as const)).entries()];
   const list = (deploys.data ?? []).filter((d) => (env === 'all' || d.env === env) && (repo === 'all' || d.repoId === repo));
 
   return (
@@ -108,13 +109,20 @@ export function StageTab({ app, ov }: { app: AppDto; ov: AppOverviewDto | undefi
                 </tr>
               </thead>
               <tbody>
-                {repoNames.map((rn) => (
-                  <tr key={rn}>
-                    <td className="mono" style={{ ...td, fontWeight: 500 }}>
-                      {rn}
+                {repoRows.map(([rid, rname]) => (
+                  <tr key={rid}>
+                    <td style={{ ...td, fontWeight: 500 }}>
+                      {rname ? (
+                        <span className="mono">{rname}</span>
+                      ) : (
+                        <span style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                          앱 전체
+                          <span style={{ fontSize: 12, fontWeight: 400, color: 'var(--text-3)' }}>저장소를 고르지 않고 남긴 기록</span>
+                        </span>
+                      )}
                     </td>
                     {envs.map((e) => {
-                      const d = latest.find((x) => (x.repoName ?? x.environment) === rn && x.env === e);
+                      const d = latest.find((x) => (x.repoId ?? 0) === rid && x.env === e);
                       if (!d) return <td key={e} style={{ ...td, color: 'var(--text-3)' }}>–</td>;
                       const st = tone(DEPLOY_ST, d.status);
                       const at = d.finishedAt ?? d.startedAt;
@@ -242,6 +250,10 @@ function RecordDeployDialog({ app, onClose }: { app: AppDto; onClose(): void }) 
   const qc = useQueryClient();
   const repos = useRepos(app.id);
   const [f, setF] = useState<{ env: DeployEnv; status: DeployStatus; version: string; notes: string; url: string; repoId: number | null }>({ env: 'store', status: 'in_progress', version: '', notes: '', url: '', repoId: null });
+  // 저장소가 하나뿐이면 처음부터 그 저장소를 고른다 (서버도 저장소를 빼면 그렇게 남긴다)
+  useEffect(() => {
+    if (repos.data?.length === 1) setF((v) => (v.repoId === null ? { ...v, repoId: repos.data![0].id } : v));
+  }, [repos.data]);
   const urlErr = f.url.trim() && !/^https?:\/\/\S+$/.test(f.url.trim()) ? 'http:// 또는 https://로 시작하는 주소를 넣으세요' : null;
   const save = useAction(async () => {
     await api.post(`/api/apps/${app.id}/deployments`, {

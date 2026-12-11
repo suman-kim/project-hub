@@ -5,6 +5,7 @@ import type { ActivityActor, DeployEnv, DeploymentDto, DeploySource, DeployStatu
 import { Repository } from 'typeorm';
 import { ActivitiesService } from '../activities/activities.service';
 import { App } from '../apps/app.entity';
+import { ReposService } from '../repos/repos.service';
 import { HubEventsService } from '../realtime/hub-events.service';
 import { Deployment } from './deployment.entity';
 
@@ -53,6 +54,7 @@ export interface DeployInput {
   sha?: string | null;
   url?: string | null;
   notes?: string | null;
+  /** 배포한 저장소 id. 안 주면(undefined) 저장소가 하나뿐인 앱은 그 저장소로 남긴다. null이면 '앱 전체' 기록이다 */
   repoId?: number | null;
 }
 
@@ -63,6 +65,7 @@ export class DeploymentsService {
     @InjectRepository(Deployment) private readonly repo: Repository<Deployment>,
     private readonly activities: ActivitiesService,
     private readonly events: HubEventsService,
+    private readonly repos: ReposService,
   ) {}
 
   list(appId: number, q: { env?: DeployEnv; repoId?: number; limit: number }): Promise<Deployment[]> {
@@ -100,7 +103,7 @@ export class DeploymentsService {
     const saved = await this.repo.save(
       this.repo.create({
         appId: app.id,
-        repoId: input.repoId ?? null,
+        repoId: await this.repoIdFor(app, input.repoId),
         source,
         externalId: `${source}-${randomUUID()}`,
         environment: input.environment ?? DEPLOY_ENV_LABEL[input.env],
@@ -115,6 +118,18 @@ export class DeploymentsService {
       }),
     );
     return this.afterChange(saved.id, app.code, actor, null);
+  }
+
+  /**
+   * 직접 남기는 배포의 저장소. 저장소가 하나뿐인 앱은 저장소를 빼고 남겨도 그 저장소로 둔다.
+   * 그러지 않으면 '최근 배포 상태' 표에 같은 저장소의 기록이 두 줄로 갈라진다(HB-57).
+   * @param app 앱
+   * @param repoId 받은 저장소 id. undefined면 고르지 않은 것, null이면 일부러 '앱 전체'로 고른 것
+   */
+  private async repoIdFor(app: App, repoId: number | null | undefined): Promise<number | null> {
+    if (repoId !== undefined) return repoId;
+    const repos = await this.repos.list(app.id);
+    return repos.length === 1 ? repos[0].id : null;
   }
 
   async update(id: number, appCode: string, input: Partial<DeployInput>, actor: ActivityActor): Promise<Deployment> {
