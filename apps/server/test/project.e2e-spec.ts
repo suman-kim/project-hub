@@ -728,6 +728,62 @@ describe('통합 관리 (X1) e2e', () => {
     });
   });
 
+  describe('단계 자동 갱신 (HB-56)', () => {
+    /** 앱 코드 → id */
+    const idOf = async (code: string) => ((await http.get('/api/apps').set(auth).expect(200)).body as Array<{ id: number; code: string }>).find((a) => a.code === code)!.id;
+
+    it('Claude는 set_stage로 앞으로만 옮기고, 이유가 단계 기록에 남는다. 사용자는 뒤로도 옮긴다', async () => {
+      expect((await call('set_stage', { app: 'NI', stage: 'design', reason: '화면 시안 3장을 design/에 올렸다' })).json).toMatchObject({ stage: 'design', moved: true });
+      // 이미 그 단계면 옮기지 않는다
+      expect((await call('set_stage', { app: 'NI', stage: 'design' })).json).toMatchObject({ stage: 'design', moved: false });
+      // 뒤로는 못 옮긴다
+      const back = await call('set_stage', { app: 'NI', stage: 'plan', reason: '되돌림' });
+      expect(back.isError).toBe(true);
+      expect(back.text).toContain('사용자만');
+      expect((await activities('NI', 'app.stage'))[0]).toMatchObject({ actor: 'claude', summary: '단계 이동: 없음 → 디자인 · 화면 시안 3장을 design/에 올렸다' });
+
+      const ni = await idOf('NI');
+      await http.patch(`/api/apps/${ni}`).set(auth).send({ stage: 'plan', stageReason: '다시 기획부터' }).expect(200);
+      expect((await activities('NI', 'app.stage'))[0]).toMatchObject({ actor: 'me', summary: '단계 이동: 디자인 → 기획 · 다시 기획부터' });
+      // 들어가는 조건은 단계 목록에 함께 저장한다. 빈 글은 지운다
+      const stages = [
+        { key: 'plan', name: '기획', enter: '' },
+        { key: 'design', name: '디자인', enter: '피그마 시안 승인' },
+        { key: 'develop', name: '개발' },
+        { key: 'test', name: '테스트' },
+        { key: 'deploy', name: '배포' },
+        { key: 'operate', name: '운영' },
+      ];
+      const saved = (await http.patch(`/api/apps/${ni}`).set(auth).send({ stages }).expect(200)).body;
+      expect(saved.stages.slice(0, 2)).toEqual([{ key: 'plan', name: '기획', enter: null }, { key: 'design', name: '디자인', enter: '피그마 시안 승인' }]);
+    });
+
+    it('진행 상태를 운영 중으로 바꾸면 단계도 운영으로 옮긴다. 단계를 함께 보내면 그것을 쓴다', async () => {
+      const ni = await idOf('NI');
+      const body = (await http.patch(`/api/apps/${ni}`).set(auth).send({ lifecycle: 'operating' }).expect(200)).body;
+      expect(body).toMatchObject({ lifecycle: 'operating', stage: 'operate' });
+      expect((await activities('NI', 'app.stage'))[0]).toMatchObject({ actor: 'me', summary: "단계 이동: 기획 → 운영 · 진행 상태가 '운영 중'이에요" });
+
+      await http.patch(`/api/apps/${ni}`).set(auth).send({ lifecycle: 'developing', stage: 'develop' }).expect(200);
+      const both = (await http.patch(`/api/apps/${ni}`).set(auth).send({ lifecycle: 'operating', stage: 'test' }).expect(200)).body;
+      expect(both).toMatchObject({ lifecycle: 'operating', stage: 'test' });
+    });
+
+    it('개요: 단계가 신호보다 뒤처져 보이면 옮길 단계를 제안한다', async () => {
+      // MR은 저장소 없이 남긴 스테이징 배포 성공이 있고 단계는 비어 있다 (HB-57 시험에서 남김)
+      const mr = (await http.get(`/api/apps/${ids.MR}/overview`).set(auth).expect(200)).body;
+      expect(mr.app.stage).toBeNull();
+      expect(mr.signals.stageHint).toMatchObject({ to: [{ key: 'test', name: '테스트' }] });
+      expect(mr.signals.stageHint.reason).toContain('스테이징·미리보기 배포 성공');
+      // 제안대로 옮기면 제안이 사라진다
+      await http.patch(`/api/apps/${ids.MR}`).set(auth).send({ stage: 'test', stageReason: mr.signals.stageHint.reason }).expect(200);
+      expect((await http.get(`/api/apps/${ids.MR}/overview`).set(auth).expect(200)).body.signals.stageHint).toBeNull();
+      // 앱 목록 상태에도 같은 제안이 들어간다
+      const status = (await http.get('/api/apps/status').set(auth).expect(200)).body as Array<{ code: string; signals: { stageHint: unknown } }>;
+      expect(status.find((x) => x.code === 'MR')?.signals.stageHint).toBeNull();
+    });
+  });
+
   describe('규칙 화면의 CLAUDE.md', () => {
     it('전역·앱 폴더·다른 곳의 저장소 CLAUDE.md를 보여 주고, 열었을 때와 바뀌었으면 덮어쓰지 않는다', async () => {
       await http.post(`/api/apps/${ids.MR}/repos/detect`).set(auth).expect(201);

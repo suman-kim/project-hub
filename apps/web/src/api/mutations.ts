@@ -26,7 +26,11 @@ export function useAction<A extends unknown[], R>(fn: (...args: A) => Promise<R>
 /** 앱 설정을 바꾸고 목록·상태·개요를 맞춘다 (WebSocket app.updated로도 다시 읽는다) */
 export function useUpdateApp() {
   const qc = useQueryClient();
-  return async (id: number, patch: Partial<AppDto>): Promise<AppDto> => {
+  /**
+   * @param id 앱 id
+   * @param patch 바꿀 칸. stageReason은 저장하지 않고 단계 기록에 이유로만 남는다 (HB-56)
+   */
+  return async (id: number, patch: Partial<AppDto> & { stageReason?: string }): Promise<AppDto> => {
     const app = await api.patch<AppDto>(`/api/apps/${id}`, patch);
     qc.setQueryData<AppDto[]>(keys.apps, (list) => list?.map((a) => (a.id === id ? app : a)));
     void qc.invalidateQueries({ queryKey: keys.appStatus });

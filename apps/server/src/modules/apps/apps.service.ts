@@ -7,6 +7,13 @@ import { ActivitiesService } from '../activities/activities.service';
 import { HubEventsService } from '../realtime/hub-events.service';
 import { App } from './app.entity';
 import { CreateAppInput, UpdateAppInput } from './apps.schemas';
+import { proposeStage } from './stage-rules';
+
+/** update의 덧붙임 옵션 */
+export interface UpdateAppOptions {
+  /** 단계를 옮긴 이유. 단계 기록(히스토리)에 남는다 */
+  stageReason?: string;
+}
 
 export function toAppDto(app: App): AppDto {
   return {
@@ -93,7 +100,7 @@ export class AppsService {
    * 단계 목록을 바꾸면 없어진 단계에 묶인 task는 "단계 없음"이 되고, 현재 단계가 없어지면 비운다.
    * 단계·진행 상태가 바뀌면 히스토리에 남긴다.
    */
-  async update(id: number, input: UpdateAppInput, actor: ActivityActor = 'me'): Promise<App> {
+  async update(id: number, input: UpdateAppInput, actor: ActivityActor = 'me', opts: UpdateAppOptions = {}): Promise<App> {
     const app = await this.get(id);
     const before = { stage: app.stage, lifecycle: app.lifecycle, stages: app.stages };
     const stages = input.stages ?? app.stages;
@@ -105,6 +112,15 @@ export class AppsService {
       const removed = before.stages.map((s) => s.key).filter((k) => !keys.includes(k));
       if (removed.length) await this.repo.query('UPDATE tasks SET stage = NULL WHERE app_id = $1 AND stage = ANY($2)', [app.id, removed]);
       if (app.stage && !keys.includes(app.stage)) app.stage = null;
+    }
+    // 단계를 옮긴 이유. 진행 상태를 '운영 중'으로 바꾸면 단계도 '운영'으로 옮긴다(단계를 함께 보내지 않았을 때, 앞으로만, HB-56)
+    let stageReason = opts.stageReason?.trim() || null;
+    if (input.lifecycle && input.lifecycle !== before.lifecycle && input.stage === undefined) {
+      const sure = proposeStage({ stages: app.stages, stage: app.stage }, { lifecycle: input.lifecycle, mergedTasks: 0, liveDeploys: 0, trialDeploys: 0 });
+      if (sure?.sure) {
+        app.stage = sure.to[0];
+        stageReason = sure.reason;
+      }
     }
     const saved = await this.repo.save(app);
     this.events.emit('app.updated', { app: toAppDto(saved) });
@@ -120,8 +136,8 @@ export class AppsService {
     if (saved.stage !== before.stage) {
       await this.activities.record({
         appId: saved.id, kind: 'app.stage', actor,
-        summary: `단계 이동: ${nameOf(before.stage, before.stages)} → ${nameOf(saved.stage)}`,
-        data: { from: before.stage, to: saved.stage },
+        summary: `단계 이동: ${nameOf(before.stage, before.stages)} → ${nameOf(saved.stage)}${stageReason ? ` · ${stageReason.slice(0, 200)}` : ''}`,
+        data: { from: before.stage, to: saved.stage, reason: stageReason },
       });
     }
     if (saved.lifecycle !== before.lifecycle) {
@@ -132,6 +148,24 @@ export class AppsService {
       });
     }
     return saved;
+  }
+
+  /**
+   * 에이전트(Claude)가 단계를 옮긴다. 앞으로만 옮기고, 뒤로 돌리는 것은 사용자만 한다 (HB-56)
+   * @param id 앱 id
+   * @param key 옮길 단계 key
+   * @param reason 옮기는 이유. 단계 기록에 남는다
+   * @param actor 누가 옮기는지
+   * @returns 앱과 실제로 옮겼는지 (이미 그 단계면 moved false)
+   */
+  async advanceStage(id: number, key: string, reason: string | null, actor: ActivityActor): Promise<{ app: App; moved: boolean }> {
+    const app = await this.get(id);
+    const to = app.stages.findIndex((s) => s.key === key);
+    if (to < 0) throw new BadRequestException(`단계 ${key}가 단계 목록에 없다 (${app.stages.map((s) => s.key).join(', ')})`);
+    const cur = app.stage ? app.stages.findIndex((s) => s.key === app.stage) : -1;
+    if (to === cur) return { app, moved: false };
+    if (to < cur) throw new BadRequestException(`단계를 뒤로(${app.stages[cur].name} → ${app.stages[to].name}) 옮기는 것은 사용자만 한다. 지금 단계는 ${app.stages[cur].name}다`);
+    return { app: await this.update(id, { stage: key }, actor, { stageReason: reason ?? undefined }), moved: true };
   }
 
   /**

@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { AppIcon } from '../components/AppIcon';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import type { AppDto, AppLifecycle, AppOverviewDto, DeploymentDto } from '@hub/shared';
+import type { AppDto, AppLifecycle, AppOverviewDto, DeploymentDto, StageHint } from '@hub/shared';
 import { APP_LIFECYCLES } from '@hub/shared';
 import { useAction, useUpdateApp, useUpdateTask } from '../api/mutations';
 import { useAppByCode, useAppSessions, useClaudeSessions, useOverview, useTasks } from '../api/queries';
@@ -77,6 +77,7 @@ export function AppPage() {
     <div data-screen-label="앱 페이지" className="page">
       <AppHeader app={a} />
       {ov?.signals.nudge && <Nudge app={a} text={ov.signals.nudge} />}
+      {ov?.signals.stageHint && <StageHintBar key={a.code} app={a} hint={ov.signals.stageHint} />}
       <div role="tablist" aria-label="앱 페이지" style={{ display: 'flex', gap: 2, overflowX: 'auto', overflowY: 'hidden', borderBottom: '1px solid var(--line)' }}>
         {TABS.map(([k, label]) => {
           const sel = tab === k;
@@ -264,6 +265,61 @@ function Nudge({ app, text }: { app: AppDto; text: string }) {
         </button>
         <button type="button" className="btn btn-sm" disabled={pause.busy} onClick={() => void pause.run()} style={{ border: 0, background: 'var(--ink)', color: 'var(--on-ink)' }}>
           멈춤으로
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** "그대로 두기"를 누른 제안을 다시 띄우지 않는 날 수 */
+const STAGE_HINT_HIDE_DAYS = 14;
+
+/**
+ * 단계가 신호(진행 상태, 머지된 PR, 배포)보다 뒤처져 보이면 옮길 단계를 제안한다 (HB-56).
+ * 고르면 그 단계로 옮기고 제안 이유를 단계 기록에 남긴다. "그대로 두기"는 같은 제안을 14일 동안 숨긴다(이 브라우저에만).
+ * @param app 앱
+ * @param hint Hub의 제안
+ */
+function StageHintBar({ app, hint }: { app: AppDto; hint: StageHint }) {
+  const ui = useUi();
+  const update = useUpdateApp();
+  const prefKey = `hub.stageHint.${app.code}`;
+  // 같은 제안(옮길 단계가 같음)을 숨긴 시각
+  const sig = hint.to.map((t) => t.key).join(',');
+  const [hidden, setHidden] = useState(() => {
+    const [k, at] = readPref(prefKey, '').split('|');
+    return k === sig && Date.now() - Number(at) < STAGE_HINT_HIDE_DAYS * 86_400_000;
+  });
+  const cur = app.stages.find((s) => s.key === app.stage)?.name ?? '없음';
+  const move = useAction(async (to: { key: string; name: string }) => {
+    await update(app.id, { stage: to.key, stageReason: `Hub 제안: ${hint.reason}` });
+    ui.toast(`단계를 ${to.name}(으)로 옮겼어요 · 단계 기록에 이유가 남아요`);
+  });
+  if (hidden) return null;
+  return (
+    <div role="status" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '10px 14px', padding: '12px 16px', borderRadius: 10, background: 'var(--accent-sel)', border: '1px solid var(--accent-soft, var(--line-strong))' }}>
+      <span style={{ flex: '1 1 260px', display: 'flex', flexDirection: 'column', gap: 2, fontSize: 14, lineHeight: 1.5 }}>
+        <span style={{ fontWeight: 600 }}>
+          단계를 옮길까요? · 지금 {cur} → {hint.to.map((t) => t.name).join(' 또는 ')}
+        </span>
+        <span style={{ fontSize: 13, color: 'var(--text-2)' }}>{hint.reason}</span>
+      </span>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+        {hint.to.map((t, i) => (
+          <button key={t.key} type="button" className={i === 0 ? 'btn btn-sm btn-primary' : 'btn btn-sm'} disabled={move.busy} onClick={() => void move.run(t)}>
+            {t.name}(으)로 옮기기
+          </button>
+        ))}
+        <button
+          type="button"
+          className="btn btn-sm"
+          onClick={() => {
+            writePref(prefKey, `${sig}|${Date.now()}`);
+            setHidden(true);
+            ui.toast(`${STAGE_HINT_HIDE_DAYS}일 동안 이 제안을 숨겨요 · 단계는 위 막대에서 언제든 옮길 수 있어요`);
+          }}
+        >
+          그대로 두기
         </button>
       </div>
     </div>

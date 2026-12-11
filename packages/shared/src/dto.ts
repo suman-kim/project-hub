@@ -64,8 +64,20 @@ export interface AppIconCandidateDto {
 }
 
 export interface AppStage {
+  /** 단계 key (영문 소문자). 기본: plan, design, develop, test, deploy, operate */
   key: string;
+  /** 화면에 보이는 이름 */
   name: string;
+  /** 이 단계에 들어가는 조건. 비우면 기본 단계는 DEFAULT_STAGE_ENTER를 쓴다 */
+  enter?: string | null;
+}
+
+/** 단계를 옮길 만하다는 Hub의 제안 (앱 신호로 판단, HB-56) */
+export interface StageHint {
+  /** 옮길 만한 단계 (앞쪽 것부터). 둘 이상이면 사용자가 고른다 */
+  to: Array<{ key: string; name: string }>;
+  /** 왜 그렇게 보는지 */
+  reason: string;
 }
 
 /** 앱의 저장소 하나. 앱 폴더 아래 backend, frontend처럼 여러 개일 수 있다 */
@@ -395,6 +407,8 @@ export interface AppSignals {
   bugs: { open: number; critical: number };
   activity: { lastAt: string | null; quietDays: number | null };
   stage: { key: string; name: string; index: number; total: number } | null;
+  /** 단계가 신호(진행 상태, 머지된 PR, 배포)보다 뒤처져 보이면 옮길 단계 제안. 없으면 null */
+  stageHint: StageHint | null;
   /** "개발 중"인데 오래 조용하면 띄우는 질문 */
   nudge: string | null;
 }
