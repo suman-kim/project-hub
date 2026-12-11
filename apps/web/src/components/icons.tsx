@@ -85,6 +85,24 @@ export const IconClose = ({ size = 20 }: P) => (
     <path d="M18 6L6 18" />
   </Svg>
 );
+/** 전체화면으로 키우기 (네 귀퉁이가 바깥으로) */
+export const IconExpand = ({ size = 18 }: P) => (
+  <Svg size={size}>
+    <path d="M4 9V4h5" />
+    <path d="M20 9V4h-5" />
+    <path d="M4 15v5h5" />
+    <path d="M20 15v5h-5" />
+  </Svg>
+);
+/** 패널로 줄이기 (네 귀퉁이가 안쪽으로) */
+export const IconShrink = ({ size = 18 }: P) => (
+  <Svg size={size}>
+    <path d="M9 4v5H4" />
+    <path d="M15 4v5h5" />
+    <path d="M9 20v-5H4" />
+    <path d="M15 20v-5h5" />
+  </Svg>
+);
 export const IconBack = ({ size = 16 }: P) => (
   <Svg size={size}>
     <path d="M15 6l-6 6 6 6" />
