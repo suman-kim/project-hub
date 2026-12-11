@@ -61,6 +61,10 @@ interface ExecTarget {
   env: Record<string, string>;
   allowedTools: string[];
   permissionMode: 'acceptEdits' | 'dontAsk';
+  /** 모델에게 보일 기본 도구만 (--tools). 없으면 기본 도구 전부 */
+  tools?: string[] | null;
+  /** MCP 서버를 붙이지 않는다 */
+  noMcp?: boolean;
   jsonSchema: object | null;
   appId: number | null;
   taskId: string | null;
@@ -545,6 +549,9 @@ export class RunnerService implements OnApplicationBootstrap {
           env: { HUB_RUN_ID: String(run.id) },
           allowedTools: job.tools,
           permissionMode: 'dontAsk',
+          // 허락한 읽기·웹 조사 도구만 보이고 MCP는 붙이지 않는다. Bash 등을 부르다 거부되는 일을 막는다 (HB-66)
+          tools: job.tools,
+          noMcp: true,
           jsonSchema: job.schema,
           appId: job.appId,
           taskId: null,
@@ -708,6 +715,8 @@ export class RunnerService implements OnApplicationBootstrap {
       env: target.env,
       allowedTools: target.allowedTools,
       permissionMode: target.permissionMode,
+      tools: target.tools ?? null,
+      noMcp: target.noMcp ?? false,
       jsonSchema: target.jsonSchema,
       model: this.config.runner.model,
       onEvent: (ev: StreamEvent) => {

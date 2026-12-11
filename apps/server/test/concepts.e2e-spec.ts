@@ -123,6 +123,9 @@ describe('새 앱 기획 e2e', () => {
       const tools = call.args[call.args.indexOf('--allowedTools') + 1];
       expect(tools).toBe('Read,Grep,Glob,WebSearch,WebFetch');
       expect(call.args[call.args.indexOf('--permission-mode') + 1]).toBe('dontAsk');
+      // 허락한 도구만 보이고(Bash 없음) MCP는 붙이지 않는다 (HB-66)
+      expect(call.args[call.args.indexOf('--tools') + 1]).toBe('Read,Grep,Glob,WebSearch,WebFetch');
+      expect(call.args).toContain('--strict-mcp-config');
       const prompt = call.args[call.args.indexOf('-p') + 1];
       expect(prompt).toContain('1인 개발, Node');
       expect(prompt).toContain('code:NW folder:new-web');

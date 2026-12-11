@@ -117,6 +117,9 @@ describe('runner e2e', () => {
     expect(claudeCall.env).toEqual({ HUB_TASK_ID: taskId, HUB_RUN_ID: String(run.id) });
     expect(claudeCall.args).toEqual(expect.arrayContaining(['--output-format', 'stream-json', '--permission-mode', 'acceptEdits', '--json-schema']));
     expect(claudeCall.args).not.toContain('--bare');
+    // 구현 run은 기본 도구와 MCP를 그대로 쓴다 (HB-66은 기획 생성만 좁힌다)
+    expect(claudeCall.args).not.toContain('--tools');
+    expect(claudeCall.args).not.toContain('--strict-mcp-config');
 
     const logs = (await http.get(`/api/runs/${run.id}/logs?after=0`).set(auth).expect(200)).body;
     expect(logs.map((l: { seq: number }) => l.seq)).toEqual(logs.map((_: unknown, i: number) => i + 1));
