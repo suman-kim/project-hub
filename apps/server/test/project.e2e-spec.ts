@@ -902,7 +902,8 @@ describe('통합 관리 (X1) e2e', () => {
 
     it('비밀번호를 정하면 이전 쿠키는 무효, 5번 틀리면 10분 잠금', async () => {
       const old = cookieOf(await http.post('/api/auth/login').send({ password: TOKEN }).expect(200));
-      await http.put('/api/auth/password').set(auth).send({ password: '1234' }).expect(204);
+      await http.put('/api/auth/password').set(auth).send({ password: '1234' }).expect(400);
+      await http.put('/api/auth/password').set(auth).send({ password: 'correct-horse-12' }).expect(204);
       await http.get('/api/apps').set('Cookie', old).expect(401);
       expect((await http.get('/api/auth/me').expect(200)).body.passwordSet).toBe(true);
       await http.post('/api/auth/login').send({ password: TOKEN }).expect(401);
@@ -910,7 +911,7 @@ describe('통합 관리 (X1) e2e', () => {
       for (let i = 0; i < 3; i += 1) await http.post('/api/auth/login').send({ password: 'nope' }).expect(401);
       const last = await http.post('/api/auth/login').send({ password: 'nope' }).expect(429);
       expect(last.body.error.message).toContain('10분');
-      await http.post('/api/auth/login').send({ password: '1234' }).expect(429);
+      await http.post('/api/auth/login').send({ password: 'correct-horse-12' }).expect(429);
     });
   });
 });

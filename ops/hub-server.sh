@@ -7,6 +7,16 @@ set -u
 
 cd "$(dirname "$0")/../apps/server" || exit 1
 
+# 맥마다 다른 설정(바깥 접속 입구 등)은 ~/.hub/hub.env에 둔다. 저장소에 넣지 않는다.
+# 예: HUB_EDGE_LISTEN=100.101.50.66:2425 (자세한 것은 docs/external-access.md)
+env_file="${HUB_ENV_FILE:-$HOME/.hub/hub.env}"
+if [[ -f "$env_file" ]]; then
+  set -a
+  # shellcheck disable=SC1090
+  . "$env_file"
+  set +a
+fi
+
 url="${HUB_DATABASE_URL:-postgres://hub:hub@127.0.0.1:5434/hub}"
 if [[ "$url" =~ @([^:/]+):([0-9]+)/ ]]; then
   host="${BASH_REMATCH[1]}" port="${BASH_REMATCH[2]}"

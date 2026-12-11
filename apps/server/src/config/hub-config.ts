@@ -3,10 +3,27 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'n
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 
+/**
+ * 바깥 접속 입구 설정 (HB-61). 집 PC 공용 Caddy가 https로 받아 Tailscale로 이 입구에 넘긴다.
+ * 이 입구로 들어온 요청은 '바깥 요청'으로 보고 토큰을 받지 않고 비밀번호 로그인만 받는다.
+ */
+export interface EdgeConfig {
+  /** 입구를 열 주소. 맥의 Tailscale 주소(예: 100.101.50.66). peers 밖의 연결은 받자마자 끊는다 */
+  host: string;
+  /** 입구 포트 (예: 2425). 0이면 빈 포트를 고른다(테스트) */
+  port: number;
+  /** 입구에 붙을 수 있는 프록시 IP (집 PC의 Tailscale 주소) */
+  peers: string[];
+  /** 브라우저가 보내는 바깥 주소(Origin). 예: https://hub.pixelstudiohq.com. 데이터를 바꾸는 요청과 실시간 연결은 이 출처만 받는다 */
+  origins: string[];
+}
+
 export interface HubConfig {
   host: string;
   port: number;
   token: string;
+  /** 바깥 접속 입구. HUB_EDGE_LISTEN이 없으면 null(꺼짐) */
+  edge: EdgeConfig | null;
   databaseUrl: string;
   /** worktree와 실행 로그 원본을 두는 곳 */
   hubHome: string;
@@ -61,13 +78,37 @@ function loadToken(tokenFile: string): string {
   return value;
 }
 
+/** 쉼표로 나눈 목록. 빈 칸은 뺀다 */
+const listOf = (v: string | undefined): string[] => (v ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+
+/**
+ * 바깥 입구 설정을 읽는다. 셋 다 있어야 켠다. 하나라도 빠지면 잘못 열리지 않게 시작을 멈춘다.
+ *  - HUB_EDGE_LISTEN: 입구 주소 host:port (예: 100.101.50.66:2425)
+ *  - HUB_EDGE_PEERS: 붙을 수 있는 프록시 IP 목록 (예: 100.92.109.34)
+ *  - HUB_EDGE_ORIGINS: 바깥 주소 목록 (예: https://hub.pixelstudiohq.com)
+ * @param env 환경변수
+ */
+export function loadEdgeConfig(env: NodeJS.ProcessEnv): EdgeConfig | null {
+  const listen = env.HUB_EDGE_LISTEN?.trim();
+  if (!listen) return null;
+  const m = /^(.+):(\d+)$/.exec(listen);
+  if (!m) throw new Error(`HUB_EDGE_LISTEN은 host:port 꼴이어야 한다: ${listen}`);
+  const peers = listOf(env.HUB_EDGE_PEERS);
+  const origins = listOf(env.HUB_EDGE_ORIGINS).map((o) => o.replace(/\/+$/, ''));
+  if (!peers.length) throw new Error('HUB_EDGE_LISTEN을 쓰면 HUB_EDGE_PEERS(공용 Caddy가 있는 PC의 IP)도 정해야 한다');
+  if (!origins.length || origins.some((o) => !/^https:\/\/[^/]+$/.test(o))) throw new Error('HUB_EDGE_ORIGINS는 https://도메인 꼴로 정해야 한다');
+  return { host: m[1], port: Number(m[2]), peers, origins };
+}
+
 export function loadHubConfig(env: NodeJS.ProcessEnv = process.env): HubConfig {
   const claudeHome = env.HUB_CLAUDE_HOME || join(homedir(), '.claude');
   return {
     // 맥북 밖에서 접속되지 않도록 루프백에만 바인딩한다. 설정으로 바꾸지 않는다.
+    // 바깥 접속은 따로 여는 입구(edge)로만 받는다.
     host: '127.0.0.1',
     port: Number(env.HUB_PORT || 2424),
     token: loadToken(env.HUB_TOKEN_FILE || join(claudeHome, 'hub-token')),
+    edge: loadEdgeConfig(env),
     databaseUrl: env.HUB_DATABASE_URL || 'postgres://hub:hub@127.0.0.1:5434/hub',
     hubHome: env.HUB_HOME || join(homedir(), '.hub'),
     claudeJson: env.HUB_CLAUDE_JSON || join(homedir(), '.claude.json'),
