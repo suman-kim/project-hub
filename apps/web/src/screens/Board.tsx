@@ -266,9 +266,15 @@ function EmptyActions({ app }: { app: string | null }) {
   const dialogs = useDialogs();
   return (
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-      <button type="button" className="btn btn-primary" onClick={() => navigate(app ? `/apps/${app}/settings` : '/new-app')}>
-        Task Master에서 가져오기
-      </button>
+      {app ? (
+        <button type="button" className="btn btn-primary" onClick={() => navigate(`/apps/${app}/settings`)}>
+          Task Master에서 가져오기
+        </button>
+      ) : (
+        <button type="button" className="btn btn-primary" onClick={() => dialogs.open({ kind: 'appReg' })}>
+          앱 등록
+        </button>
+      )}
       <button type="button" className="btn" onClick={() => dialogs.open({ kind: 'createTask', app: app ?? undefined })}>
         task 추가
       </button>

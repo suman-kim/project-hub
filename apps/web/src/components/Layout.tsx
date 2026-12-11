@@ -10,17 +10,16 @@ import { useWsState, type WsState } from '../api/ws';
 import { stamp, percent } from '../lib/format';
 import { DOT_COLOR, DOT_LABEL, LIFE } from '../lib/labels';
 import { readPref, usePrefs, writePref, type Theme } from '../lib/prefs';
-import { IconChat, IconPlus, IconSpark, IconBoard, IconCosts, IconIdeas, IconMine, IconPlug, IconRules, IconRuns, IconSearch, IconToday, IconMenu } from './icons';
+import { IconChat, IconPlus, IconBoard, IconCosts, IconIdeas, IconMine, IconPlug, IconRules, IconRuns, IconSearch, IconToday, IconMenu } from './icons';
 import { useDialogs } from './GlobalDialogs';
 import { HubDown } from './HubDown';
 import { usePalette } from './Palette';
 
-type MenuKey = 'today' | 'sessions' | 'board' | 'ideas' | 'runs' | 'mine' | 'costs' | 'rules' | 'environment' | 'apps';
+type MenuKey = 'today' | 'sessions' | 'board' | 'ideas' | 'runs' | 'mine' | 'costs' | 'rules' | 'environment';
 
 const MENU: Array<{ key: MenuKey; label: string; short?: string; to: string; Icon: (p: { size?: number }) => JSX.Element }> = [
   { key: 'today', label: '대시보드', to: '/', Icon: IconToday },
   { key: 'sessions', label: '세션', to: '/sessions', Icon: IconChat },
-  { key: 'apps', label: '프로젝트 기획 생성', to: '/new-app', Icon: IconSpark },
   { key: 'ideas', label: '기획 인박스', short: '기획', to: '/ideas', Icon: IconIdeas },
   { key: 'board', label: '태스크 보드', short: '보드', to: '/board', Icon: IconBoard },
   { key: 'runs', label: '실행 기록', short: '실행', to: '/runs', Icon: IconRuns },
@@ -44,17 +43,16 @@ const TITLES: Record<MenuKey | 'app' | 'run' | 'session', string> = {
   costs: '비용',
   rules: '규칙',
   environment: '스킬·커넥터',
-  apps: '프로젝트 기획 생성',
   app: '앱 페이지',
   session: '새 앱 세션',
 };
 
-/** 주소 → 지금 화면. 앱 목록은 사이드바에 있고, /new-app은 프로젝트 기획 생성, /apps/LK는 앱 페이지다 */
+/** 주소 → 지금 화면. 앱 목록은 사이드바에 있고, /apps/LK는 앱 페이지다. 예전 /new-app·/apps는 기획 인박스로 간다 */
 export function screenOf(pathname: string): keyof typeof TITLES {
   if (pathname === '/') return 'today';
   const [first, second] = pathname.split('/').filter(Boolean);
-  if (first === 'new-app') return 'apps';
-  if (first === 'apps') return second ? 'app' : 'apps';
+  if (first === 'new-app') return 'ideas';
+  if (first === 'apps') return second ? 'app' : 'ideas';
   if (first === 'runs') return second ? 'run' : 'runs';
   if (first === 'sessions') return second ? 'session' : 'sessions';
   return (first as MenuKey) in TITLES ? (first as MenuKey) : 'today';

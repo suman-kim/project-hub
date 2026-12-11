@@ -10,7 +10,6 @@ import { PaletteProvider } from './components/Palette';
 import { Login } from './screens/Login';
 import { DialogsProvider } from './components/GlobalDialogs';
 import { AppPage } from './screens/AppPage';
-import { NewApp } from './screens/NewApp';
 import { Board } from './screens/Board';
 import { Today } from './screens/Today';
 import { Ideas } from './screens/Ideas';
@@ -56,8 +55,9 @@ export function App() {
             <Route path="/runs/:id" element={<RunDetail />} />
             <Route path="/sessions" element={<Sessions />} />
             <Route path="/sessions/:code/:sid" element={<Session />} />
-            <Route path="/new-app" element={<NewApp />} />
-            <Route path="/apps" element={<Navigate to="/new-app" replace />} />
+            {/* 예전 '프로젝트 기획 생성' 화면은 기획 인박스의 새 앱 탭으로 옮겼다 (HB-60) */}
+            <Route path="/new-app" element={<Navigate to="/ideas?type=app" replace />} />
+            <Route path="/apps" element={<Navigate to="/ideas?type=app" replace />} />
             <Route path="/apps/:code/:tab?" element={<AppPage />} />
             <Route path="/rules" element={<Rules />} />
             <Route path="/environment" element={<Environment />} />

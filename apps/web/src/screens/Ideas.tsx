@@ -65,6 +65,15 @@ export function Ideas() {
       ? `아직 저장소가 없는 새 앱을 구상해요 · 웹 조사가 함께 들어가요 · ${soonest ? `다음 생성 · ${dayHour(soonest, now)}` : '자동 생성 꺼짐'}`
       : `Claude가 앱별 주기마다 기획을 올려요 · ${soonest ? `다음 자동 생성: ${dayHour(soonest, now)}` : '자동 생성이 꺼져 있어요'}`;
 
+  // 새 앱 탭: 지금 만드는 중이거나 지난번 생성이 실패했으면 위에 알려 준다 (실패가 며칠씩 묻히지 않게)
+  const conceptRuns = useRuns({ kind: 'idea_gen', limit: 30 });
+  const concept = (conceptRuns.data ?? []).filter((r) => r.result.idea?.kind === 'app');
+  const conceptBusy = concept.find((r) => ACTIVE.includes(r.status) && !r.result.idea?.ideaId) ?? null;
+  const finished = concept.filter((r) => !ACTIVE.includes(r.status));
+  const conceptFailed = finished[0]?.status === 'failed' ? finished[0] : null;
+  /** 지난번부터 이어진 실패 수 */
+  const failStreak = conceptFailed ? (finished.findIndex((r) => r.status !== 'failed') + 1 || finished.length + 1) - 1 : 0;
+
   const showList = !m || !detailOpen || !curId;
   const showDetail = !!curId && (!m || detailOpen);
   return (
@@ -75,9 +84,15 @@ export function Ideas() {
           <h1 className="page-title">기획 인박스</h1>
         </div>
         <div className="page-actions">
-          <button type="button" className="btn" onClick={() => navigate(kind === 'app' ? '/new-app' : `/apps/${appFilter !== 'all' ? appFilter : (apps.data?.[0]?.code ?? '')}/settings`)}>
-            생성 주기 설정
-          </button>
+          {kind === 'app' ? (
+            <button type="button" className="btn" title="구상 방향 메모, 자동 생성 주기, 만들 곳, 시작 세션 권한" onClick={() => dialogs.open({ kind: 'conceptSettings' })}>
+              새 앱 기획 설정
+            </button>
+          ) : (
+            <button type="button" className="btn" onClick={() => navigate(`/apps/${appFilter !== 'all' ? appFilter : (apps.data?.[0]?.code ?? '')}/settings`)}>
+              생성 주기 설정
+            </button>
+          )}
           <button type="button" className="btn btn-primary" onClick={() => dialogs.open(kind === 'app' ? { kind: 'conceptGen' } : { kind: 'gen', app: appFilter === 'all' ? undefined : appFilter })}>
             {kind === 'app' ? '새 앱 기획 생성' : '기획 지금 생성'}
           </button>
@@ -108,6 +123,17 @@ export function Ideas() {
           );
         })}
       </div>
+      {kind === 'app' && (conceptBusy || conceptFailed) && (
+        <button
+          type="button"
+          onClick={() => navigate(`/runs/${(conceptBusy ?? conceptFailed)!.id}`)}
+          style={{ textAlign: 'left', padding: '12px 14px', borderRadius: 10, border: 0, background: conceptBusy ? 'var(--prog-bg)' : 'var(--risk-bg)', color: conceptBusy ? 'var(--prog)' : 'var(--risk)', fontSize: 13, fontWeight: 500, lineHeight: 1.5, cursor: 'pointer', overflowWrap: 'anywhere' }}
+        >
+          {conceptBusy
+            ? `새 앱 기획을 만드는 중이에요 · run ${conceptBusy.id} 보기 →`
+            : `새 앱 기획 생성이 ${failStreak > 1 ? `${failStreak}번 연속 ` : ''}실패했어요 · ${when(conceptFailed!.endedAt ?? conceptFailed!.createdAt)} · ${(conceptFailed!.result.reason ?? '이유가 남지 않았어요').slice(0, 160)} · run ${conceptFailed!.id} 보기 →`}
+        </button>
+      )}
       {all.error && <ErrorBox error={all.error} onRetry={() => void all.refetch()} />}
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 20, alignItems: 'flex-start' }}>
         {showList && (
