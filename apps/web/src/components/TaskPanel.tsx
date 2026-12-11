@@ -12,12 +12,17 @@ import { tildify } from '../lib/paths';
 import { ASSIGNEE, IDEA_ST, PRIORITY, RUN_ST, SEVERITY, TASK_ST, TASK_TYPE, tone, TONE } from '../lib/labels';
 import { Markdown, parseMd } from '../lib/md';
 import { useSessionPanel, useTaskPanel } from '../lib/nav';
-import { usePrefs } from '../lib/prefs';
-import { IconClose } from './icons';
+import { readPref, usePrefs, writePref } from '../lib/prefs';
+import { IconClose, IconExpand, IconShrink } from './icons';
 import { Select } from './Select';
 import { CodeBox, useCopy, useUi } from './ui';
 import { SESSION_STATE, TaskSessions } from '../screens/AppSessions';
 import { EditTaskDialog } from '../screens/dialogs/EditTaskDialog';
+
+/** 전체화면으로 볼지 기억하는 localStorage 키 */
+const FULL_PREF = 'hub.taskPanelFull';
+/** 전체화면일 때 본문 최대 폭(px) */
+const FULL_MAX = 1200;
 
 /** 어느 화면 위에서든 ?task=ID로 여는 오른쪽 패널 */
 export function TaskPanelHost() {
@@ -53,6 +58,16 @@ function TaskPanel({ id, onClose }: { id: string; onClose(): void }) {
   const [note, setNote] = useState('');
   /** task 수정 창을 열었는지 */
   const [editing, setEditing] = useState(false);
+  /** 전체화면으로 보는지. 다음에 열 때도 그대로 둔다(이 브라우저에만 남는다) */
+  const [full, setFullState] = useState(() => readPref<'0' | '1'>(FULL_PREF, '0', ['0', '1']) === '1');
+  const setFull = (v: boolean) => {
+    writePref(FULL_PREF, v ? '1' : null);
+    setFullState(v);
+  };
+  // 좁은 화면에서는 패널이 이미 화면을 다 채운다
+  const wide = full && !m;
+  // 전체화면일 때 본문을 가운데 FULL_MAX 폭에 둔다. 머리 배경은 끝까지 채운다
+  const side = `max(20px, calc((100vw - ${FULL_MAX}px) / 2))`;
 
   const setStatus = useAction(async (to: TaskStatus) => {
     if (!t) return;
@@ -82,11 +97,18 @@ function TaskPanel({ id, onClose }: { id: string; onClose(): void }) {
     ui.toast(repoId ? '저장소를 정했어요' : '저장소를 비웠어요');
   });
 
-  // r 키로 실행 (입력 칸에 있을 때는 무시)
+  // r 키로 실행, f 키로 전체화면 켜고 끄기 (입력 칸에 있을 때는 무시)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement).tagName;
-      if (e.key !== 'r' || e.metaKey || e.ctrlKey || tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || editing) return;
+      const el = e.target as HTMLElement;
+      const typing = el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable;
+      if (e.metaKey || e.ctrlKey || e.altKey || typing || editing) return;
+      if (e.key === 'f' && !m) {
+        e.preventDefault();
+        setFull(!full);
+        return;
+      }
+      if (e.key !== 'r') return;
       if (t && t.assignee === 'claude' && !ctx.runBlock(t) && !run.busy) {
         e.preventDefault();
         void run.run();
@@ -120,90 +142,8 @@ function TaskPanel({ id, onClose }: { id: string; onClose(): void }) {
     );
   };
 
-  return (
-    <>
-      {m && <div onClick={onClose} style={{ position: 'fixed', inset: 0, zIndex: 34, background: 'var(--scrim)' }} />}
-      <aside
-        aria-label="task 상세"
-        style={{ position: 'fixed', top: 0, right: 0, bottom: 0, zIndex: 35, width: m ? '100vw' : 'min(720px, 62vw)', maxWidth: '100vw', overflowY: 'auto', background: 'var(--surface)', borderLeft: '1px solid var(--line)', boxShadow: '-16px 0 40px var(--shadow)' }}
-      >
-        <div style={{ position: 'sticky', top: 0, zIndex: 1, background: 'var(--surface)', borderBottom: '1px solid var(--line-soft)', padding: '16px 20px', paddingTop: 'max(16px, env(safe-area-inset-top))', display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            {t && <CodeBox code={t.appCode} small />}
-            <span className="mono" style={{ fontSize: 12, color: 'var(--text-3)' }}>
-              #{id}
-            </span>
-            {st && (
-              <span className="pill" style={{ background: st.bg, color: st.fg }}>
-                {st.label}
-              </span>
-            )}
-            {blockers.length > 0 && (
-              <span className="pill" title="완료되지 않은 선행 task가 있어요" style={{ background: 'var(--attn-bg)', color: 'var(--attn)' }}>
-                막힘
-              </span>
-            )}
-            {t && <IdeaBadge ideaId={t.ideaId} />}
-            <button type="button" onClick={onClose} aria-label="닫기 (Esc)" className="icon-btn" style={{ marginLeft: 'auto' }}>
-              <IconClose size={18} />
-            </button>
-          </div>
-          {task.error && <span style={{ color: 'var(--risk)', fontSize: 14 }}>task를 불러오지 못했어요 · {String((task.error as Error).message)}</span>}
-          {t && (
-            <>
-              <h2 style={{ margin: 0, fontSize: 22, fontWeight: 700, letterSpacing: '-0.01em', lineHeight: 1.35 }}>{t.title}</h2>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-                {t.assignee === 'claude' && (
-                  <button type="button" className="btn btn-primary" disabled={!!block || run.busy} title={block ?? '실행 (r)'} onClick={() => void run.run()}>
-                    <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
-                      <path d="M7 4l12 8-12 8z" />
-                    </svg>
-                    실행
-                  </button>
-                )}
-                {active && (
-                  <button type="button" className="btn" onClick={() => navigate(`/runs/${active.id}`)}>
-                    {active.status === 'input' ? '질문에 답하기' : '실시간 로그'}
-                  </button>
-                )}
-                {t.prUrl && (
-                  <a className="btn" href={t.prUrl} target="_blank" rel="noreferrer">
-                    PR {prNo(t.prUrl)} ↗
-                  </a>
-                )}
-                <button type="button" className="btn" title="제목, 설명, 종류, 담당, 크기, 우선순위, 기한, 단계, 태그, 선행 task를 수정해요" onClick={() => setEditing(true)}>
-                  수정
-                </button>
-                <button type="button" className="btn" disabled={copyBrief.busy} title="설명, 진행 메모, 연결 문서까지 한 덩어리 글로 복사해요 · 어느 세션이나 웹 앱에 붙여 넣으면 바로 일할 수 있어요" onClick={() => void copyBrief.run()}>
-                  task 정보 복사
-                </button>
-              </div>
-              {/* 패널(z-index 35) 안에 그리면 패널을 가리지 못해서 body 바로 아래에 띄운다 */}
-              {editing && createPortal(<EditTaskDialog task={t} onClose={() => setEditing(false)} />, document.body)}
-              {app && <TaskSessions task={t} appId={app.id} />}
-              {block && t.assignee === 'claude' && ['todo', 'doing', 'input'].includes(t.status) && !active && <span style={{ fontSize: 12, color: 'var(--attn)', marginTop: -4 }}>{block}</span>}
-              {t.assignee === 'claude' && ['todo', 'doing', 'input'].includes(t.status) && !active && <SessionRun task={t} appId={app?.id} />}
-              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
-                <span style={{ marginRight: 2, fontSize: 12, fontWeight: 600, color: 'var(--text-3)' }}>상태 바꾸기</span>
-                {transitionTargets(t).map(({ to, ok }) => (
-                  <button
-                    key={to}
-                    type="button"
-                    disabled={!ok || setStatus.busy}
-                    onClick={() => void setStatus.run(to)}
-                    title={ok ? `${TASK_ST[t.status][0]} → ${TASK_ST[to][0]}` : `${TASK_ST[t.status][0]}에서는 갈 수 없어요`}
-                    className="row-btn"
-                    style={{ minHeight: 36, padding: '0 12px', borderRadius: 999, border: '1px solid var(--line-strong)', background: 'var(--surface)', color: 'var(--text)', fontSize: 13, fontWeight: 500, cursor: ok ? 'pointer' : 'not-allowed', opacity: ok ? 1 : 0.4 }}
-                  >
-                    {TASK_ST[to][0]}
-                  </button>
-                ))}
-              </div>
-            </>
-          )}
-        </div>
-        {t && (
-          <div style={{ padding: '20px 20px 40px', display: 'flex', flexDirection: 'column', gap: 24 }}>
+  /** 앱·시각·종류·선행 같은 task 정보. 전체화면에서는 오른쪽 칸에 둔다 */
+  const meta = t && (
             <dl style={{ margin: 0, display: 'grid', gridTemplateColumns: '72px minmax(0,1fr)', gap: '10px 12px', fontSize: 13, alignItems: 'baseline' }}>
               <dt style={{ color: 'var(--text-3)' }}>앱</dt>
               <dd style={{ margin: 0 }}>{app?.name ?? t.appCode}</dd>
@@ -278,7 +218,10 @@ function TaskPanel({ id, onClose }: { id: string; onClose(): void }) {
                 )}
               </dd>
             </dl>
-
+  );
+  /** 버그 정보, 설명, 문서, run, 타임라인 */
+  const main = t && (
+    <>
             {t.type === 'bug' && bug && (
               <section style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                 <h3 style={{ margin: 0, fontSize: 13, fontWeight: 600, color: 'var(--text-3)' }}>버그 정보</h3>
@@ -430,6 +373,112 @@ function TaskPanel({ id, onClose }: { id: string; onClose(): void }) {
                 </button>
               </div>
             </section>
+    </>
+  );
+
+  return (
+    <>
+      {m && <div onClick={onClose} style={{ position: 'fixed', inset: 0, zIndex: 34, background: 'var(--scrim)' }} />}
+      <aside
+        aria-label="task 상세"
+        data-full={wide || undefined}
+        style={{ position: 'fixed', top: 0, right: 0, bottom: 0, zIndex: 35, width: m || wide ? '100vw' : 'min(720px, 62vw)', maxWidth: '100vw', overflowY: 'auto', background: 'var(--surface)', borderLeft: wide ? 0 : '1px solid var(--line)', boxShadow: wide ? 'none' : '-16px 0 40px var(--shadow)' }}
+      >
+        <div style={{ position: 'sticky', top: 0, zIndex: 1, background: 'var(--surface)', borderBottom: '1px solid var(--line-soft)', padding: wide ? `16px ${side}` : '16px 20px', paddingTop: 'max(16px, env(safe-area-inset-top))', display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            {t && <CodeBox code={t.appCode} small />}
+            <span className="mono" style={{ fontSize: 12, color: 'var(--text-3)' }}>
+              #{id}
+            </span>
+            {st && (
+              <span className="pill" style={{ background: st.bg, color: st.fg }}>
+                {st.label}
+              </span>
+            )}
+            {blockers.length > 0 && (
+              <span className="pill" title="완료되지 않은 선행 task가 있어요" style={{ background: 'var(--attn-bg)', color: 'var(--attn)' }}>
+                막힘
+              </span>
+            )}
+            {t && <IdeaBadge ideaId={t.ideaId} />}
+            <span style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 4 }}>
+              {!m && (
+                <button type="button" onClick={() => setFull(!full)} aria-label={full ? '패널로 줄이기 (f)' : '전체화면으로 보기 (f)'} title={full ? '패널로 줄이기 (f)' : '전체화면으로 보기 (f)'} aria-pressed={full} className="icon-btn">
+                  {full ? <IconShrink size={18} /> : <IconExpand size={18} />}
+                </button>
+              )}
+              <button type="button" onClick={onClose} aria-label="닫기 (Esc)" title="닫기 (Esc)" className="icon-btn">
+                <IconClose size={18} />
+              </button>
+            </span>
+          </div>
+          {task.error && <span style={{ color: 'var(--risk)', fontSize: 14 }}>task를 불러오지 못했어요 · {String((task.error as Error).message)}</span>}
+          {t && (
+            <>
+              <h2 style={{ margin: 0, fontSize: 22, fontWeight: 700, letterSpacing: '-0.01em', lineHeight: 1.35 }}>{t.title}</h2>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                {t.assignee === 'claude' && (
+                  <button type="button" className="btn btn-primary" disabled={!!block || run.busy} title={block ?? '실행 (r)'} onClick={() => void run.run()}>
+                    <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M7 4l12 8-12 8z" />
+                    </svg>
+                    실행
+                  </button>
+                )}
+                {active && (
+                  <button type="button" className="btn" onClick={() => navigate(`/runs/${active.id}`)}>
+                    {active.status === 'input' ? '질문에 답하기' : '실시간 로그'}
+                  </button>
+                )}
+                {t.prUrl && (
+                  <a className="btn" href={t.prUrl} target="_blank" rel="noreferrer">
+                    PR {prNo(t.prUrl)} ↗
+                  </a>
+                )}
+                <button type="button" className="btn" title="제목, 설명, 종류, 담당, 크기, 우선순위, 기한, 단계, 태그, 선행 task를 수정해요" onClick={() => setEditing(true)}>
+                  수정
+                </button>
+                <button type="button" className="btn" disabled={copyBrief.busy} title="설명, 진행 메모, 연결 문서까지 한 덩어리 글로 복사해요 · 어느 세션이나 웹 앱에 붙여 넣으면 바로 일할 수 있어요" onClick={() => void copyBrief.run()}>
+                  task 정보 복사
+                </button>
+              </div>
+              {/* 패널(z-index 35) 안에 그리면 패널을 가리지 못해서 body 바로 아래에 띄운다 */}
+              {editing && createPortal(<EditTaskDialog task={t} onClose={() => setEditing(false)} />, document.body)}
+              {app && <TaskSessions task={t} appId={app.id} />}
+              {block && t.assignee === 'claude' && ['todo', 'doing', 'input'].includes(t.status) && !active && <span style={{ fontSize: 12, color: 'var(--attn)', marginTop: -4 }}>{block}</span>}
+              {t.assignee === 'claude' && ['todo', 'doing', 'input'].includes(t.status) && !active && <SessionRun task={t} appId={app?.id} />}
+              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
+                <span style={{ marginRight: 2, fontSize: 12, fontWeight: 600, color: 'var(--text-3)' }}>상태 바꾸기</span>
+                {transitionTargets(t).map(({ to, ok }) => (
+                  <button
+                    key={to}
+                    type="button"
+                    disabled={!ok || setStatus.busy}
+                    onClick={() => void setStatus.run(to)}
+                    title={ok ? `${TASK_ST[t.status][0]} → ${TASK_ST[to][0]}` : `${TASK_ST[t.status][0]}에서는 갈 수 없어요`}
+                    className="row-btn"
+                    style={{ minHeight: 36, padding: '0 12px', borderRadius: 999, border: '1px solid var(--line-strong)', background: 'var(--surface)', color: 'var(--text)', fontSize: 13, fontWeight: 500, cursor: ok ? 'pointer' : 'not-allowed', opacity: ok ? 1 : 0.4 }}
+                  >
+                    {TASK_ST[to][0]}
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+        </div>
+        {t && (
+          <div className={wide ? 'task-full-body' : undefined} style={wide ? { padding: `24px ${side} 48px` } : { padding: '20px 20px 40px', display: 'flex', flexDirection: 'column', gap: 24 }}>
+            {wide ? (
+              <>
+                <div style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: 24 }}>{main}</div>
+                <div className="task-full-meta">{meta}</div>
+              </>
+            ) : (
+              <>
+                {meta}
+                {main}
+              </>
+            )}
           </div>
         )}
       </aside>
