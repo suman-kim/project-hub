@@ -1,0 +1,60 @@
+# Hub 바깥 접속 (HB-61). 정본은 suman-kim/project-hub의 ops/edge/hub.caddy다.
+#
+# 브라우저 → 이 조각(공용 Caddy, https) → Tailscale → 맥북의 Hub 바깥 입구(100.101.50.66:2425).
+# Hub는 맥북에서만 돈다. 집 PC는 https를 풀어 넘기기만 한다. 그래서 맥북이 꺼지거나 잠들면 아래 안내 화면이 나온다.
+# Hub의 바깥 입구는 이 PC(Tailscale 100.92.109.34)에서 온 연결만 받고, 비밀번호 로그인만 받는다(토큰은 받지 않는다).
+#
+# 넣기: 맥북에서 ops/edge/install-edge.sh — hub.pixelstudiohq.com이 이 PC를 가리킬 때만 edge-site install hub로 넣는다.
+# 바깥 감시(Better Stack)는 달지 않는다 — 맥북이 잠들 때마다 알림이 간다.
+
+hub.pixelstudiohq.com {
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		# Hub가 정한 값이 있으면 그대로 둔다(? = 없을 때만). 문서 보기(/view)는 Hub가 no-referrer로 내보낸다.
+		?X-Content-Type-Options nosniff
+		?Referrer-Policy same-origin
+		# 다른 사이트가 Hub 화면을 틀 안에 넣지 못하게 한다. 문서 탭이 같은 주소의 /view를 틀에 넣는 것은 된다.
+		?X-Frame-Options SAMEORIGIN
+		-Server
+	}
+
+	# 공용 Caddy가 X-Forwarded-For에 실제 접속 IP를 넣는다. Hub는 이 값으로 로그인 잠금을 IP마다 건다.
+	reverse_proxy 100.101.50.66:2425 {
+		transport http {
+			# 맥북이 꺼져 있으면 오래 기다리지 않고 아래 안내를 보인다.
+			dial_timeout 3s
+		}
+	}
+
+	# 맥북에 닿지 않을 때(꺼짐, 잠듦, Tailscale 끊김) 보이는 화면
+	handle_errors {
+		header Content-Type "text/html; charset=utf-8"
+		header Cache-Control "no-store"
+		respond <<HTML
+			<!doctype html>
+			<html lang="ko">
+			<head>
+			<meta charset="utf-8">
+			<meta name="viewport" content="width=device-width, initial-scale=1">
+			<title>Hub에 닿지 않아요</title>
+			<style>
+			:root { color-scheme: light dark; }
+			body { margin: 0; min-height: 100vh; display: grid; place-items: center; font-family: -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif; background: Canvas; color: CanvasText; }
+			main { max-width: 420px; padding: 24px 16px; line-height: 1.6; }
+			h1 { font-size: 20px; margin: 0 0 12px; }
+			p { margin: 0 0 8px; opacity: .85; }
+			button { margin-top: 12px; font: inherit; padding: 8px 16px; border-radius: 8px; border: 1px solid currentColor; background: none; color: inherit; cursor: pointer; }
+			</style>
+			</head>
+			<body>
+			<main>
+			<h1>Hub에 닿지 않아요</h1>
+			<p>Hub는 맥북에서 돌아요. 맥북이 꺼져 있거나 잠들어 있거나, Tailscale 연결이 끊긴 것 같아요.</p>
+			<p>맥북을 깨운 뒤 잠시 기다렸다가 다시 열어 주세요.</p>
+			<button type="button" onclick="location.reload()">다시 열기</button>
+			</main>
+			</body>
+			</html>
+			HTML 503
+	}
+}

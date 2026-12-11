@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
+import { EdgeListener } from './common/edge';
 import { TokenGuard } from './common/token.guard';
 import { ConfigModule } from './config/config.module';
 import { DbModule } from './db/db.module';
@@ -28,6 +29,7 @@ import { TasksModule } from './modules/tasks/tasks.module';
 @Module({
   imports: [ConfigModule, DbModule, RealtimeModule, AppsModule, TasksModule, HooksModule, McpModule, RunnerModule, IdeasApiModule, SchedulerModule, RulesModule, CostsModule, SettingsModule, ActivitiesModule, ReposModule, DeploymentsModule, OverviewModule, AuthModule, FilesModule, EnvironmentModule, MineModule, NotesModule],
   controllers: [HealthController],
-  providers: [{ provide: APP_GUARD, useClass: TokenGuard }],
+  // EdgeListener: 바깥 접속 입구 (HB-61). HUB_EDGE_LISTEN이 없으면 열지 않는다
+  providers: [{ provide: APP_GUARD, useClass: TokenGuard }, EdgeListener],
 })
 export class AppModule {}
