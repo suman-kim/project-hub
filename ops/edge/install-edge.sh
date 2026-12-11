@@ -24,10 +24,12 @@ if [[ "${1:-}" == remove ]]; then
   exit 0
 fi
 
+# 가비아는 CNAME만 답하고 iptime.org의 IP는 알려 주지 않는다. 그래서 CNAME이 DDNS 이름인지,
+# 그 DDNS 이름이 IP로 풀리는지를 따로 본다.
 want="$(dig +short "$ddns" | tail -1)"
-got="$(dig +short "$domain" "@$authority" | tail -1)"
-if [[ -z "$want" || "$got" != "$want" ]]; then
-  echo "!! $domain이 아직 집 PC($ddns → ${want:-?})를 가리키지 않습니다 (가비아 답: ${got:-없음})." >&2
+got="$(dig +short CNAME "$domain" "@$authority" | tail -1)"
+if [[ -z "$want" || "${got%.}" != "$ddns" ]]; then
+  echo "!! $domain이 아직 집 PC($ddns → ${want:-?})를 가리키지 않습니다 (가비아 CNAME: ${got:-없음})." >&2
   echo "   가비아 DNS에 CNAME hub → $ddns. 를 넣고 반영된 뒤에 다시 실행하세요." >&2
   exit 1
 fi
