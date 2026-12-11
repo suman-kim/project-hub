@@ -34,7 +34,6 @@ const SCREENS: Array<[string, string]> = [
   ['/costs', '비용'],
   ['/rules', '규칙'],
   ['/environment', '스킬·플러그인·커넥터'],
-  ['/new-app', '프로젝트 기획 생성'],
 ];
 
 export function PaletteProvider({ children }: { children: ReactNode }) {

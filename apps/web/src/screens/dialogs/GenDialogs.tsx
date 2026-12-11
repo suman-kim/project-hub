@@ -98,8 +98,12 @@ export function GenDialog({ app: initial, onClose }: { app?: string; onClose(): 
   );
 }
 
-/** 새 앱 기획 생성: 구상 방향 메모와 웹 조사로 새 앱 하나를 기획하고 다른 후보도 남긴다 */
-export function ConceptGenDialog({ onClose }: { onClose(): void }) {
+/**
+ * 새 앱 기획 생성: 구상 방향 메모와 웹 조사로 새 앱 하나를 기획하고 다른 후보도 남긴다
+ * @param onClose 창을 닫을 때
+ * @param onSettings '설정에서 바꾸기'를 눌렀을 때 (새 앱 기획 설정 창을 연다)
+ */
+export function ConceptGenDialog({ onClose, onSettings }: { onClose(): void; onSettings(): void }) {
   const ui = useUi();
   const qc = useQueryClient();
   const navigate = useNavigate();
@@ -124,10 +128,7 @@ export function ConceptGenDialog({ onClose }: { onClose(): void }) {
       <NoteBox
         label="구상 방향 메모"
         text={ideation.data?.directionNote ?? null}
-        onSet={() => {
-          onClose();
-          navigate('/new-app');
-        }}
+        onSet={onSettings}
       />
       <Field
         label={
