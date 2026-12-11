@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { AppDto, AppRepoDto, AppStage, DeployEnv, IdeaDto, TaskDto } from '@hub/shared';
-import { DEFAULT_STAGES, DEPLOY_ENVS } from '@hub/shared';
+import { DEFAULT_STAGE_ENTER, DEFAULT_STAGES, DEPLOY_ENVS } from '@hub/shared';
 import { api } from '../api/client';
 import { useAction, useUpdateApp } from '../api/mutations';
 import { keys, useActivities, useAppSessions, useDefaults, useIdeas, useMistakes, useRepos, useRuns, useTasks } from '../api/queries';
@@ -84,7 +84,10 @@ function patchOf(d: Draft, a: AppDto, home: string | null): Partial<AppDto> {
   set('ideaCron', toCron(d.sched));
   set('allowedTools', d.toolsMode === 'custom' ? d.tools : null);
   set('guardEnabled', d.guardEnabled);
-  set('stages', d.stages.map((s) => ({ key: s.key, name: s.name.trim() })));
+  // 단계: 들어가는 조건은 빈 글을 null로 맞춰 비교한다 (조건이 없던 예전 단계와 같게 본다)
+  const normStages = (list: AppStage[]) => list.map((s) => ({ key: s.key, name: s.name.trim(), enter: s.enter?.trim() || null }));
+  const nextStages = normStages(d.stages);
+  if (JSON.stringify(nextStages) !== JSON.stringify(normStages(a.stages))) p.stages = nextStages;
   return p;
 }
 
@@ -361,18 +364,29 @@ function StagesSection({ draft, set, app, error, dirty }: { draft: Draft; set(p:
     >
       <ol style={{ margin: 0, padding: 0, listStyle: 'none', display: 'flex', flexDirection: 'column', gap: 6 }}>
         {stages.map((s, i) => (
-          <li key={s.key} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <span className="mono" style={{ width: 22, fontSize: 12, color: 'var(--text-3)', textAlign: 'right' }}>
+          <li key={s.key} style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
+            <span className="mono" style={{ width: 22, minHeight: 40, display: 'flex', alignItems: 'center', justifyContent: 'flex-end', fontSize: 12, color: 'var(--text-3)' }}>
               {i + 1}
             </span>
-            <input
-              className="input"
-              style={{ flex: 1 }}
-              aria-label={`${i + 1}번째 단계 이름`}
-              value={s.name}
-              maxLength={20}
-              onChange={(e) => set({ stages: stages.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)) })}
-            />
+            <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <input
+                className="input"
+                aria-label={`${i + 1}번째 단계 이름`}
+                value={s.name}
+                maxLength={20}
+                onChange={(e) => set({ stages: stages.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)) })}
+              />
+              {/* 에이전트가 다음 단계로 옮길 때 보는 조건 (HB-56). 비우면 기본 단계는 기본 조건을 쓴다 */}
+              <input
+                className="input"
+                aria-label={`${s.name || `${i + 1}번째`} 단계에 들어가는 조건`}
+                value={s.enter ?? ''}
+                maxLength={200}
+                placeholder={DEFAULT_STAGE_ENTER[s.key] ? `들어가는 조건 · 비우면 "${DEFAULT_STAGE_ENTER[s.key]}"` : '들어가는 조건 · 예: 테스터 10명에게 배포함'}
+                onChange={(e) => set({ stages: stages.map((x, j) => (j === i ? { ...x, enter: e.target.value } : x)) })}
+                style={{ minHeight: 36, fontSize: 13, color: 'var(--text-2)' }}
+              />
+            </div>
             <button type="button" className="icon-btn" aria-label="위로" disabled={i === 0} onClick={() => move(i, -1)} style={{ opacity: i === 0 ? 0.3 : 1 }}>
               ↑
             </button>
@@ -395,6 +409,7 @@ function StagesSection({ draft, set, app, error, dirty }: { draft: Draft; set(p:
       >
         단계 더하기
       </button>
+      <span className="field-hint">들어가는 조건은 Claude가 작업을 끝낼 때 보고 다음 단계로 옮길지 정해요 · Claude는 앞으로만 옮기고, 뒤로는 여기서만 옮겨요</span>
       <span className="field-hint">단계를 빼면 그 단계에 묶인 task는 단계 없음이 돼요 · 저장할 때 한 번 더 확인해요</span>
     </Section>
   );

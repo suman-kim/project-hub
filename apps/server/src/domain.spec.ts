@@ -2,7 +2,8 @@ import { canTransitionRun, canTransitionTask } from '@hub/shared';
 import { redactDeep, redactText } from './common/redact';
 import { matchAppByPath } from './modules/apps/apps.service';
 import { currentMonth, summarizeCosts } from './modules/costs/costs.service';
-import { buildContext, ContextInput } from './modules/context/build-context';
+import { buildContext, ContextInput, stageLines } from './modules/context/build-context';
+import { proposeStage, STAGE_RULES, toStageHint, type StageFacts } from './modules/apps/stage-rules';
 import { parseFrontmatter, parseMcpList } from './modules/environment/parse';
 import { cleanFileName, contentDisposition, contentTypeOf, fileKindOf } from './common/stored-files';
 import { SecretBox } from './modules/mine/secret-box';
@@ -173,6 +174,29 @@ describe('세션 맥락', () => {
     const text = buildContext({ ...base, task: null, guard: 'task' }, 8000);
     expect(text).toContain('이 세션에 연결된 task는 아직 없다.\n진행 중인 task가 연결되기 전에는 파일 수정과 Bash가 막힌다');
     expect(buildContext(base, 8000)).not.toContain('막힌다');
+  });
+
+  it('단계 줄: 지금 단계와 다음 단계 조건, 옮기는 방법 (HB-56)', () => {
+    const stages = [
+      { key: 'plan', name: '기획' },
+      { key: 'design', name: '디자인' },
+      { key: 'develop', name: '개발', enter: '로그인 화면이 main에 머지됨' },
+      { key: 'operate', name: '운영' },
+    ];
+    const text = buildContext({ ...base, app: { code: 'LK', name: 'Link', stages, stage: 'design' } }, 8000);
+    // 앱 줄 바로 다음에 온다
+    expect(text).toContain("앱: Link (LK)\n단계: 디자인 (2/4). 다음 '개발'(develop)로 가는 조건: 로그인 화면이 main에 머지됨.");
+    expect(text).toContain('set_stage로 옮기고 reason에 근거를 적는다');
+    // 기본 단계는 기본 조건을 쓴다
+    expect(stageLines(stages, 'develop')[0]).toContain("다음 '운영'(operate)로 가는 조건: 출시 뒤 사용자를 받으며 운영 중");
+    expect(stageLines(stages, 'operate')).toEqual(['단계: 운영 (4/4, 마지막 단계).']);
+    // 단계가 비어 있으면 단계마다 조건을 보여 주고 정하게 한다
+    const none = stageLines(stages, null);
+    expect(none[0]).toBe('단계: 아직 정하지 않았다 (기획 → 디자인 → 개발 → 운영).');
+    expect(none[1]).toContain('디자인(design) = 화면 시안·디자인 작업을 시작함');
+    expect(stageLines([], null)).toEqual([]);
+    // 단계 정보가 없는 앱은 단계 줄이 없다
+    expect(buildContext(base, 8000)).not.toContain('단계:');
   });
 
   it('DB에 없는 HUB_TASK_ID', () => {
@@ -349,5 +373,49 @@ describe('내 업무 첨부 파일', () => {
     expect(contentDisposition('견적 "v2".pdf', true)).toBe(`attachment; filename="__ _v2_.pdf"; filename*=UTF-8''${encodeURIComponent('견적 "v2".pdf')}`);
     expect(contentDisposition("Suman's (1).pdf", true)).toContain("filename*=UTF-8''Suman%27s%20%281%29.pdf");
     expect(contentDisposition('a.md', false).startsWith('inline; ')).toBe(true);
+  });
+});
+
+describe('단계 규칙 (HB-56)', () => {
+  const stages = ['plan', 'design', 'develop', 'test', 'deploy', 'operate'].map((key) => ({ key, name: key }));
+  const none: StageFacts = { lifecycle: 'developing', mergedTasks: 0, liveDeploys: 0, trialDeploys: 0 };
+  const at = (stage: string | null) => ({ stages, stage });
+
+  it('진행 상태가 운영 중이면 운영 (확실한 신호)', () => {
+    expect(proposeStage(at('design'), { ...none, lifecycle: 'operating' })).toEqual({ to: ['operate'], reason: "진행 상태가 '운영 중'이에요", sure: true });
+    // 이미 운영이면 제안하지 않는다
+    expect(proposeStage(at('operate'), { ...none, lifecycle: 'operating', liveDeploys: 3 })).toBeNull();
+  });
+
+  it('운영·스토어 배포가 있으면 테스트 또는 배포를 고르게 한다 (확실하지 않음)', () => {
+    const p = proposeStage(at('design'), { ...none, liveDeploys: 37, mergedTasks: 5 });
+    expect(p).toMatchObject({ to: ['test', 'deploy'], sure: false });
+    expect(p?.reason).toContain('37번');
+    // 단계가 비어 있어도 같다
+    expect(proposeStage(at(null), { ...none, liveDeploys: 1 })?.to).toEqual(['test', 'deploy']);
+    // 이미 테스트면 배포 여부는 신호로 알 수 없어 제안하지 않는다
+    expect(proposeStage(at('test'), { ...none, liveDeploys: 9 })).toBeNull();
+  });
+
+  it('스테이징·미리보기 배포만 있으면 테스트, 머지된 PR만 있으면 개발', () => {
+    expect(proposeStage(at('develop'), { ...none, trialDeploys: 2 })?.to).toEqual(['test']);
+    expect(proposeStage(at('plan'), { ...none, mergedTasks: 3 })).toMatchObject({ to: ['develop'], reason: 'PR이 머지된 task가 3개 있어요' });
+    expect(proposeStage(at('develop'), { ...none, mergedTasks: 3 })).toBeNull();
+  });
+
+  it('앞으로만 제안하고, 멈춤·보관 앱과 기본 단계가 없는 목록에는 제안하지 않는다', () => {
+    expect(proposeStage(at('deploy'), { ...none, mergedTasks: 9, trialDeploys: 9 })).toBeNull();
+    expect(proposeStage(at('plan'), { ...none, lifecycle: 'paused', liveDeploys: 5 })).toBeNull();
+    expect(proposeStage(at('plan'), { ...none, lifecycle: 'archived', mergedTasks: 5 })).toBeNull();
+    const custom = { stages: [{ key: 'a', name: '하나' }, { key: 'beta', name: '베타' }], stage: 'a' };
+    expect(proposeStage(custom, { lifecycle: 'operating', mergedTasks: 9, liveDeploys: 9, trialDeploys: 9 })).toBeNull();
+  });
+
+  it('제안에 단계 이름을 붙인다', () => {
+    const view = { stages: [{ key: 'test', name: '테스트' }, { key: 'deploy', name: '배포' }], stage: null };
+    expect(toStageHint(view, { to: ['test', 'deploy'], reason: 'r', sure: false })).toEqual({ to: [{ key: 'test', name: '테스트' }, { key: 'deploy', name: '배포' }], reason: 'r' });
+    expect(toStageHint(view, null)).toBeNull();
+    // 규칙 순서: 뒤쪽 단계 규칙이 먼저
+    expect(STAGE_RULES.map((r) => r.key)).toEqual(['operating', 'live-deploy', 'trial-deploy', 'merged']);
   });
 });

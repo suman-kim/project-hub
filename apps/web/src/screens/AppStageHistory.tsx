@@ -2,7 +2,7 @@ import { Select } from '../components/Select';
 import { useEffect, useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { ActivityDto, AppDto, AppOverviewDto, DeployEnv, DeploymentDto, DeployStatus } from '@hub/shared';
-import { DEPLOY_ENVS, DEPLOY_STATUSES } from '@hub/shared';
+import { DEPLOY_ENVS, DEPLOY_STATUSES, stageEnterOf } from '@hub/shared';
 import { api } from '../api/client';
 import { useAction } from '../api/mutations';
 import { keys, useActivities, useDeployments, useRepos } from '../api/queries';
@@ -70,6 +70,12 @@ export function StageTab({ app, ov }: { app: AppDto; ov: AppOverviewDto | undefi
                 <span className="ellipsis" style={{ fontSize: 14, fontWeight: cur ? 700 : 600, color: cur ? 'var(--accent-ink)' : 'var(--text)' }}>
                   {s.name}
                 </span>
+                {/* 이 단계에 들어가는 조건 (HB-56). Claude가 다음 단계로 옮길 때 보는 글이다 */}
+                {stageEnterOf(s) && (
+                  <span title={`들어가는 조건: ${stageEnterOf(s)}`} style={{ fontSize: 12, lineHeight: 1.4, color: 'var(--text-2)', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
+                    {stageEnterOf(s)}
+                  </span>
+                )}
                 <span style={{ fontSize: 12, color: 'var(--text-3)' }}>
                   task {inStage.length ? `${left}/${inStage.length}` : '없음'}
                 </span>
@@ -78,6 +84,7 @@ export function StageTab({ app, ov }: { app: AppDto; ov: AppOverviewDto | undefi
             );
           })}
         </div>
+        <span className="field-hint">카드 글은 그 단계에 들어가는 조건이에요 · Claude가 작업을 끝낼 때 보고 앞으로만 옮겨요 · 조건은 설정 탭에서 바꿔요</span>
         <span className="field-hint">task 수는 남은 것 / 전체예요 · 그 단계로 표시된 task와 내 할 일을 함께 세요</span>
       </section>
 

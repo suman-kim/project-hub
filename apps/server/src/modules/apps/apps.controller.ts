@@ -2,7 +2,7 @@ import { Body, Controller, Get, Param, ParseIntPipe, Patch, Post } from '@nestjs
 import { ZodPipe } from '../../common/zod.pipe';
 import { AppIconService } from './app-icon.service';
 import { AppsService, toAppDto } from './apps.service';
-import { createAppSchema, CreateAppInput, updateAppSchema, UpdateAppInput } from './apps.schemas';
+import { createAppSchema, CreateAppInput, patchAppSchema, PatchAppInput } from './apps.schemas';
 
 @Controller('api/apps')
 export class AppsController {
@@ -23,7 +23,8 @@ export class AppsController {
   }
 
   @Patch(':id')
-  async update(@Param('id', ParseIntPipe) id: number, @Body(new ZodPipe(updateAppSchema)) body: UpdateAppInput) {
-    return toAppDto(await this.apps.update(id, body));
+  async update(@Param('id', ParseIntPipe) id: number, @Body(new ZodPipe(patchAppSchema)) body: PatchAppInput) {
+    const { stageReason, ...input } = body;
+    return toAppDto(await this.apps.update(id, input, 'me', { stageReason }));
   }
 }

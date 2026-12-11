@@ -39,6 +39,27 @@ export const DEFAULT_STAGES: ReadonlyArray<{ key: string; name: string }> = [
   { key: 'operate', name: '운영' },
 ];
 
+/**
+ * 기본 단계마다 '들어가는 조건'. 에이전트가 다음 단계로 옮길 때와 화면 설명에 쓴다.
+ * 앱마다 단계 설정에서 바꿀 수 있고(AppStage.enter), 비우면 이 값을 쓴다 (HB-56)
+ */
+export const DEFAULT_STAGE_ENTER: Readonly<Record<string, string>> = {
+  plan: '앱을 등록했고 무엇을 만들지 정하는 중',
+  design: '화면 시안·디자인 작업을 시작함',
+  develop: '첫 기능 코드가 main에 머지됨',
+  test: '테스터에게 처음 배포함 (TestFlight, 비공개 테스트, 스테이징)',
+  deploy: '스토어 공개 출시 또는 정식 서비스 첫 배포',
+  operate: '출시 뒤 사용자를 받으며 운영 중 (진행 상태 운영 중)',
+};
+
+/**
+ * 단계에 들어가는 조건 글. 앱에서 정한 것이 없으면 기본 단계의 조건, 그것도 없으면 null
+ * @param s 단계 (key, 이름, 앱에서 정한 조건)
+ */
+export function stageEnterOf(s: { key: string; enter?: string | null }): string | null {
+  return s.enter?.trim() || DEFAULT_STAGE_ENTER[s.key] || null;
+}
+
 export const DEPLOY_ENVS = ['production', 'staging', 'development', 'preview', 'store'] as const;
 export type DeployEnv = (typeof DEPLOY_ENVS)[number];
 

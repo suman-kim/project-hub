@@ -8,6 +8,8 @@ export const stagesSchema = z
     z.object({
       key: z.string().regex(/^[a-z0-9][a-z0-9-]{0,31}$/, '단계 key는 영문 소문자, 숫자, 하이픈'),
       name: z.string().trim().min(1).max(20),
+      /** 이 단계에 들어가는 조건. 비우면 기본 단계는 기본 조건을 쓴다 */
+      enter: z.preprocess((v) => (typeof v === 'string' && !v.trim() ? null : v), z.string().trim().max(200, '조건은 200자까지예요').nullable()).optional(),
     }),
   )
   .min(1)
@@ -47,3 +49,10 @@ export type CreateAppInput = z.infer<typeof createAppSchema>;
 
 export const updateAppSchema = createAppSchema.omit({ code: true }).partial();
 export type UpdateAppInput = z.infer<typeof updateAppSchema>;
+
+/** 화면의 앱 수정(PATCH). 단계를 옮길 때 이유를 함께 받을 수 있다(예: Hub 제안을 받아들임) */
+export const patchAppSchema = updateAppSchema.extend({
+  /** 단계를 옮긴 이유. 저장하지 않고 단계 기록에만 남긴다 */
+  stageReason: z.string().trim().max(300).optional(),
+});
+export type PatchAppInput = z.infer<typeof patchAppSchema>;

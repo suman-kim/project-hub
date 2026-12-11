@@ -297,14 +297,19 @@ export function createHubMcpServer(deps: HubMcpDeps): McpServer {
   server.registerTool(
     'set_stage',
     {
-      description: '앱의 현재 개발 단계를 바꾼다. 단계 key는 앱마다 다를 수 있다(기본 plan, design, develop, test, deploy, operate).',
-      inputSchema: { app: z.string(), stage: z.string() },
+      description:
+        '앱의 개발 단계를 앞으로 옮긴다. [Hub context]의 단계 줄에 있는 다음 단계 조건을 이 작업으로 채웠을 때 쓰고, reason에 근거를 적는다. 뒤로 옮기는 것은 사용자만 한다. 단계 key는 앱마다 다를 수 있다(기본 plan, design, develop, test, deploy, operate).',
+      inputSchema: {
+        app: z.string(),
+        stage: z.string(),
+        reason: z.string().max(300).optional().describe('왜 옮기는지. 무엇을 끝내서 그 단계 조건을 채웠는지 한두 문장. 단계 기록에 남는다'),
+      },
     },
-    ({ app, stage }) =>
+    ({ app, stage, reason }) =>
       run(async () => {
         const a = await apps.getByCode(app);
-        const saved = await apps.update(a.id, { stage }, 'claude');
-        return { app: saved.code, stage: saved.stage, stages: saved.stages.map((s) => s.key) };
+        const { app: saved, moved } = await apps.advanceStage(a.id, stage, reason ?? null, 'claude');
+        return { app: saved.code, stage: saved.stage, moved, stages: saved.stages.map((s) => s.key) };
       }),
   );
 

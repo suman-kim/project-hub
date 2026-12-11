@@ -12,6 +12,7 @@ import { ReposService, toRepoDto } from '../repos/repos.service';
 import { run } from '../runner/git';
 import { TasksService, toTaskDto } from '../tasks/tasks.service';
 import { BgSessionsService } from './bg-sessions.service';
+import { proposeStage, toStageHint } from '../apps/stage-rules';
 import { dotOf, nudgeOf, quietDaysOf } from './signals';
 
 const OPEN = ['todo', 'doing', 'input', 'review'];
@@ -87,6 +88,16 @@ export class OverviewService {
     const lastAt = await this.lastActivityAt(app, repos.map((x) => x.path));
     const quietDays = quietDaysOf(lastAt);
     const stageIdx = app.stage ? app.stages.findIndex((s) => s.key === app.stage) : -1;
+    // 단계 제안에 쓰는 신호: PR이 머지된 task, 성공한 배포 (HB-56)
+    const [facts] = await this.ds.query(
+      `SELECT
+         (SELECT count(*)::int FROM tasks WHERE app_id = $1 AND status = 'done' AND pr_url IS NOT NULL) AS merged,
+         (SELECT count(*)::int FROM deployments WHERE app_id = $1 AND status = 'success' AND env IN ('production', 'store')) AS live,
+         (SELECT count(*)::int FROM deployments WHERE app_id = $1 AND status = 'success' AND env IN ('staging', 'preview')) AS trial`,
+      [app.id],
+    );
+    const view = { stages: app.stages, stage: app.stage };
+    const stageHint = toStageHint(view, proposeStage(view, { lifecycle: app.lifecycle, mergedTasks: facts.merged, liveDeploys: facts.live, trialDeploys: facts.trial }));
 
     const base: Omit<AppSignals, 'dot' | 'nudge'> = {
       deploy: (await this.deployments.latest(app.id))
@@ -103,6 +114,7 @@ export class OverviewService {
       bugs: { open: bugs.open, critical: bugs.critical },
       activity: { lastAt: lastAt?.toISOString() ?? null, quietDays },
       stage: stageIdx >= 0 ? { key: app.stages[stageIdx].key, name: app.stages[stageIdx].name, index: stageIdx + 1, total: app.stages.length } : null,
+      stageHint,
     };
     return { ...base, dot: dotOf(base, app.lifecycle), nudge: nudgeOf(app.lifecycle, quietDays) };
   }

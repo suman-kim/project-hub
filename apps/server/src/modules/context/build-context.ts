@@ -1,7 +1,10 @@
+import { stageEnterOf, type AppStage } from '@hub/shared';
+
 export interface ContextInput {
   cwd: string;
   source: string;
-  app: { code: string; name: string } | null;
+  /** 앱. stages·stage가 있으면 단계 줄을 넣는다 */
+  app: { code: string; name: string; stages?: AppStage[]; stage?: string | null } | null;
   /** HUB_TASK_ID로 넘어왔지만 DB에 없는 ID */
   unknownTaskId: string | null;
   task: { id: string; title: string; status: string; specs: Array<{ id: number; kind: string; title: string }> } | null;
@@ -19,6 +22,31 @@ const GUARD_LINE = {
 };
 
 /**
+ * 단계 줄: 지금 단계와 다음 단계로 가는 조건, 그리고 에이전트가 단계를 옮기는 방법 (HB-56).
+ * 단계가 비어 있으면 단계마다 들어가는 조건을 보여 주고 정하게 한다.
+ * @param stages 앱의 단계 목록
+ * @param stage 현재 단계 key
+ */
+export function stageLines(stages: AppStage[], stage: string | null): string[] {
+  if (!stages.length) return [];
+  const i = stage ? stages.findIndex((s) => s.key === stage) : -1;
+  const enter = (s: AppStage) => stageEnterOf(s) ?? '정해 둔 조건 없음';
+  if (i < 0) {
+    return [
+      `단계: 아직 정하지 않았다 (${stages.map((s) => s.name).join(' → ')}).`,
+      `단계마다 들어가는 조건: ${stages.map((s) => `${s.name}(${s.key}) = ${enter(s)}`).join(' / ')}`,
+      '이 앱이 어느 단계인지 분명하면 set_stage로 정하고 reason에 근거를 적는다.',
+    ];
+  }
+  const next = stages[i + 1];
+  if (!next) return [`단계: ${stages[i].name} (${i + 1}/${stages.length}, 마지막 단계).`];
+  return [
+    `단계: ${stages[i].name} (${i + 1}/${stages.length}). 다음 '${next.name}'(${next.key})로 가는 조건: ${enter(next)}.`,
+    '이 세션의 작업으로 그 조건을 채웠으면 task를 review로 넘길 때 set_stage로 옮기고 reason에 근거를 적는다. 단계는 앞으로만 옮긴다(뒤로는 사용자만).',
+  ];
+}
+
+/**
  * [Hub context] 블록을 만든다. 순서는 앱 → 이 세션의 task → 열린 task → 실수 기록 → 보관함 문서로 고정한다.
  * 상한을 넘으면 뒤에서부터 줄 단위로 잘라 앞쪽의 중요한 내용을 남긴다.
  */
@@ -31,6 +59,7 @@ export function buildContext(input: ContextInput, maxChars: number): string {
   }
 
   lines.push(`앱: ${input.app.name} (${input.app.code})`);
+  lines.push(...stageLines(input.app.stages ?? [], input.app.stage ?? null));
   lines.push(`세션 시작 방식: ${input.source}`);
 
   if (input.task) {
