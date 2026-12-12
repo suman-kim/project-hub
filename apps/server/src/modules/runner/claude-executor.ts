@@ -11,6 +11,17 @@ export interface ExecuteOptions {
   allowedTools: string[];
   /** 구현 run은 acceptEdits, 아이디어 생성은 읽기 전용이라 dontAsk */
   permissionMode: 'acceptEdits' | 'dontAsk';
+  /**
+   * 모델에게 보일 기본 도구(--tools). 주면 이 도구만 보이고 Bash·Edit 같은 나머지는 아예 없다.
+   * dontAsk 실행은 허락하지 않은 도구를 부르면 거부되어 실행 화면에 오류로 남는데, 보이지 않으면 부르지도 않는다 (HB-66).
+   * 없으면 기본 도구를 모두 보인다
+   */
+  tools?: string[] | null;
+  /**
+   * true면 MCP 서버를 하나도 붙이지 않는다(--strict-mcp-config, --mcp-config 없음).
+   * 사용자 설정의 MCP 도구(수백 개)가 기획 생성 같은 읽기 전용 실행에 보이지 않게 한다 (HB-66)
+   */
+  noMcp?: boolean;
   /** 없으면(null) 구조화 출력 없이 마지막 답변만 받는다(세션 이어서 하기) */
   jsonSchema: object | null;
   model?: string | null;
@@ -53,6 +64,8 @@ export class CliClaudeExecutor implements ClaudeExecutor {
     ];
     if (opts.jsonSchema) args.push('--json-schema', JSON.stringify(opts.jsonSchema));
     if (opts.allowedTools.length) args.push('--allowedTools', opts.allowedTools.join(','));
+    if (opts.tools?.length) args.push('--tools', opts.tools.join(','));
+    if (opts.noMcp) args.push('--strict-mcp-config');
     if (opts.resumeSessionId) args.push('--resume', opts.resumeSessionId);
     if (opts.model) args.push('--model', opts.model);
 

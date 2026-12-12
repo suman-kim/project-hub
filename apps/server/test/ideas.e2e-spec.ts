@@ -128,7 +128,7 @@ describe('M5 기획·규칙 e2e', () => {
 
       const call = lastClaudeCall();
       expect(call.cwd).toBe(repo);
-      expect(call.args).toEqual(expect.arrayContaining(['--permission-mode', 'dontAsk', '--allowedTools', 'Read,Grep,Glob']));
+      expect(call.args).toEqual(expect.arrayContaining(['--permission-mode', 'dontAsk', '--allowedTools', 'Read,Grep,Glob', '--tools', 'Read,Grep,Glob', '--strict-mcp-config']));
       expect(call.env.HUB_TASK_ID).toBeUndefined();
       const prompt = call.args[call.args.indexOf('-p') + 1];
       expect(prompt).toContain('체류 시간을 늘린다');
