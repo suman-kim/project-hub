@@ -1,7 +1,8 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { randomUUID } from 'node:crypto';
-import type { ActivityActor, DeployEnv, DeploymentDto, DeploySource, DeployStatus } from '@hub/shared';
+import { DEPLOY_AUDIENCE_LABEL, guessAudience } from '@hub/shared';
+import type { ActivityActor, DeployAudience, DeployEnv, DeploymentDto, DeploySource, DeployStatus } from '@hub/shared';
 import { Repository } from 'typeorm';
 import { ActivitiesService } from '../activities/activities.service';
 import { App } from '../apps/app.entity';
@@ -39,6 +40,7 @@ export function toDeploymentDto(d: Deployment, appCode: string): DeploymentDto {
     version: d.version,
     sha: d.sha,
     status: d.status,
+    audience: d.audience ?? null,
     url: d.url,
     notes: d.notes,
     startedAt: d.startedAt?.toISOString() ?? null,
@@ -56,6 +58,20 @@ export interface DeployInput {
   notes?: string | null;
   /** 배포한 저장소 id. 안 주면(undefined) 저장소가 하나뿐인 앱은 그 저장소로 남긴다. null이면 '앱 전체' 기록이다 */
   repoId?: number | null;
+  /** 누구에게 나갔는지. 안 주면(undefined) 스토어 배포는 메모에서 짐작한다. null이면 '모름'으로 둔다 (HB-65) */
+  audience?: DeployAudience | null;
+}
+
+/**
+ * 새 배포의 대상. 준 값이 있으면 그것을, 없으면 스토어 배포일 때만 글에서 짐작한다.
+ * 서버·웹의 운영 배포는 누구에게 나갔다고 말할 수 없어 비워 둔다.
+ * @param env 배포 환경
+ * @param given 받은 대상 (undefined면 고르지 않은 것)
+ * @param text 짐작에 쓸 글 (메모, 워크플로 이름)
+ */
+export function audienceFor(env: DeployEnv, given: DeployAudience | null | undefined, text: string | null | undefined): DeployAudience | null {
+  if (given !== undefined) return given;
+  return env === 'store' ? guessAudience(text) : null;
 }
 
 /** 배포 기록. GitHub에서 가져온 것과 직접 남긴 것을 같은 곳에 둔다 */
@@ -109,6 +125,7 @@ export class DeploymentsService {
         environment: input.environment ?? DEPLOY_ENV_LABEL[input.env],
         env: input.env,
         status: input.status,
+        audience: audienceFor(input.env, input.audience, input.notes),
         version: input.version ?? null,
         sha: input.sha ?? null,
         url: input.url ?? null,
@@ -151,7 +168,9 @@ export class DeploymentsService {
     input: DeployInput & { source: DeploySource; externalId: string; environment: string; startedAt: Date; finishedAt: Date | null },
   ): Promise<Deployment> {
     const known = await this.findExternal(input.source, input.externalId);
-    const saved = await this.repo.save(Object.assign(known ?? this.repo.create({ appId: app.id }), input));
+    // 대상은 처음 가져올 때만 워크플로 이름에서 짐작한다. 그 뒤에는 사용자가 고친 값을 덮어쓰지 않는다.
+    const created = known ? null : this.repo.create({ appId: app.id, audience: audienceFor(input.env, input.audience, input.environment) });
+    const saved = await this.repo.save(Object.assign(known ?? created!, input));
     return this.afterChange(saved.id, app.code, 'github', known?.status ?? null);
   }
 
@@ -166,12 +185,12 @@ export class DeploymentsService {
     const d = await this.get(id);
     this.events.emit('deployment.updated', { deployment: toDeploymentDto(d, appCode) });
     if (before !== d.status) {
-      const what = [DEPLOY_ENV_LABEL[d.env], d.version ?? d.sha?.slice(0, 7), d.repo ? `(${d.repo.name})` : null].filter(Boolean).join(' ');
+      const what = [DEPLOY_ENV_LABEL[d.env], d.version ?? d.sha?.slice(0, 7), d.audience ? `[${DEPLOY_AUDIENCE_LABEL[d.audience]}]` : null, d.repo ? `(${d.repo.name})` : null].filter(Boolean).join(' ');
       await this.activities.record({
         appId: d.appId, kind: 'deploy', actor, refType: 'deployment', refId: String(d.id),
         at: d.source === 'github_deployment' || d.source === 'workflow_run' ? (d.finishedAt ?? d.startedAt ?? undefined) : undefined,
         summary: `배포 ${DEPLOY_STATUS_LABEL[d.status]} · ${what}${d.notes ? `: ${d.notes}` : ''}`,
-        data: { env: d.env, status: d.status, version: d.version, source: d.source },
+        data: { env: d.env, status: d.status, version: d.version, source: d.source, audience: d.audience },
       });
     }
     return d;

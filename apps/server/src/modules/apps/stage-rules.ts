@@ -3,7 +3,7 @@ import type { AppLifecycle, AppStage, StageHint } from '@hub/shared';
 /**
  * 앱 단계를 신호로 판단하는 규칙들 (HB-56).
  * 규칙 하나가 "이 앱은 지금보다 앞 단계로 옮길 만하다"를 제안하고, 앞에 있는 규칙(뒤쪽 단계)이 먼저 이긴다.
- * 새 신호(예: 배포 대상 칸)가 생기면 StageRule을 하나 더해 STAGE_RULES에 넣는다 (Strategy).
+ * 새 신호가 생기면 StageRule을 하나 더해 STAGE_RULES에 넣는다 (Strategy). 배포 대상 칸(HB-65)이 그렇게 더해졌다.
  * 규칙은 기본 단계 key(plan~operate)가 앱의 단계 목록에 있을 때만 쓴다. 직접 만든 단계는 에이전트가 조건 글을 보고 판단한다.
  */
 
@@ -13,8 +13,12 @@ export interface StageFacts {
   lifecycle: AppLifecycle;
   /** PR이 머지되어 완료된 task 수 (status done, pr_url 있음) */
   mergedTasks: number;
-  /** 성공한 배포 수: 운영(production)과 스토어(store) */
+  /** 성공한 배포 수: 운영(production)과 스토어(store) 중 대상을 모르는 것 */
   liveDeploys: number;
+  /** 성공한 배포 수: 대상이 내부 테스트·비공개 테스트인 것 (HB-65) */
+  testerReleases: number;
+  /** 성공한 배포 수: 대상이 공개 출시인 것 (HB-65) */
+  publicReleases: number;
   /** 성공한 배포 수: 스테이징(staging)과 미리보기(preview) */
   trialDeploys: number;
 }
@@ -72,13 +76,27 @@ const operatingRule: StageRule = {
   propose: (view, f) => (f.lifecycle === 'operating' && isAhead(view, 'operate') ? { to: ['operate'], reason: "진행 상태가 '운영 중'이에요", sure: true } : null),
 };
 
+/** 공개 출시가 성공했는데 아직 배포 앞이면 '배포' (HB-65) */
+const publicReleaseRule: StageRule = {
+  key: 'public-release',
+  propose: (view, f) => (f.publicReleases > 0 && isAhead(view, 'deploy') ? { to: ['deploy'], reason: `공개 출시가 ${f.publicReleases}번 성공했어요`, sure: false } : null),
+};
+
+/** 내부·비공개 테스트 배포가 성공했는데 아직 테스트 앞이면 '테스트' (HB-65) */
+const testerReleaseRule: StageRule = {
+  key: 'tester-release',
+  propose: (view, f) => (f.testerReleases > 0 && isAhead(view, 'test') ? { to: ['test'], reason: `테스터에게 낸 배포가 ${f.testerReleases}번 성공했어요`, sure: false } : null),
+};
+
 /**
- * 운영·스토어 배포가 성공했는데 아직 테스트 앞이면 '테스트' 또는 '배포'.
- * 스토어 '성공'에는 비공개 테스트 업로드와 공개 출시가 섞여 있어 사용자가 고른다
+ * 대상을 모르는 운영·스토어 배포가 성공했는데 아직 테스트 앞이면 '테스트' 또는 '배포'. 사용자가 고른다.
+ * 대상을 아는 출시(테스터·공개)가 하나라도 있으면 그것으로 판단하고 이 규칙은 쉰다.
+ * 앱 출시 중에 서버를 운영에 배포한 것을 '공개 출시'로 잘못 보지 않게 하려는 것이다.
  */
 const liveDeployRule: StageRule = {
   key: 'live-deploy',
   propose: (view, f) => {
+    if (f.testerReleases > 0 || f.publicReleases > 0) return null;
     if (f.liveDeploys <= 0 || !isAhead(view, 'test')) return null;
     const to = ['test', 'deploy'].filter((k) => isAhead(view, k));
     return { to, reason: `운영·스토어 배포 성공이 ${f.liveDeploys}번 있어요 · 테스터에게만 냈으면 '테스트', 공개로 냈으면 '배포'예요`, sure: false };
@@ -98,7 +116,7 @@ const mergedRule: StageRule = {
 };
 
 /** 뒤쪽 단계 규칙부터 본다. 먼저 맞는 규칙이 이긴다 */
-export const STAGE_RULES: readonly StageRule[] = [operatingRule, liveDeployRule, trialDeployRule, mergedRule];
+export const STAGE_RULES: readonly StageRule[] = [operatingRule, publicReleaseRule, testerReleaseRule, liveDeployRule, trialDeployRule, mergedRule];
 
 /**
  * 규칙을 차례로 보고 첫 제안을 돌려준다

@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Param, ParseIntPipe, Patch, Post, Query } from '@nestjs/common';
 import { z } from 'zod';
-import { DEPLOY_ENVS, DEPLOY_STATUSES } from '@hub/shared';
+import { DEPLOY_AUDIENCES, DEPLOY_ENVS, DEPLOY_STATUSES } from '@hub/shared';
 import { ZodPipe } from '../../common/zod.pipe';
 import { AppsService } from '../apps/apps.service';
 import { DeploymentsService, toDeploymentDto } from './deployments.service';
@@ -20,6 +20,8 @@ const inputSchema = z.object({
   url: z.string().url().nullable().optional(),
   notes: z.string().nullable().optional(),
   repoId: z.number().int().nullable().optional(),
+  /** 누구에게 나갔는지. null이면 모름, 빼면 스토어 배포는 메모에서 짐작한다 (HB-65) */
+  audience: z.enum(DEPLOY_AUDIENCES).nullable().optional(),
 });
 
 @Controller('api')

@@ -2,6 +2,7 @@ import type {
   ActivityActor,
   AppLifecycle,
   BugSeverity,
+  DeployAudience,
   DeployEnv,
   DeploySource,
   DeployStatus,
@@ -376,6 +377,8 @@ export interface DeploymentDto {
   version: string | null;
   sha: string | null;
   status: DeployStatus;
+  /** 누구에게 나갔는지 (내부 테스트, 비공개 테스트, 공개 출시). 모르면 null (HB-65) */
+  audience: DeployAudience | null;
   url: string | null;
   notes: string | null;
   startedAt: string | null;

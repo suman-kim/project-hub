@@ -1,5 +1,5 @@
 import { Column, CreateDateColumn, Entity, Index, JoinColumn, ManyToOne, PrimaryGeneratedColumn, UpdateDateColumn } from 'typeorm';
-import type { DeployEnv, DeploySource, DeployStatus } from '@hub/shared';
+import type { DeployAudience, DeployEnv, DeploySource, DeployStatus } from '@hub/shared';
 import { App } from '../apps/app.entity';
 import { AppRepo } from '../repos/app-repo.entity';
 
@@ -47,6 +47,10 @@ export class Deployment {
 
   @Column({ type: 'varchar', length: 12 })
   status: DeployStatus;
+
+  /** 누구에게 나갔는지: internal 내부 테스트, closed 비공개 테스트, public 공개 출시. 모르면 null (HB-65) */
+  @Column({ type: 'varchar', length: 12, nullable: true })
+  audience: DeployAudience | null;
 
   @Column({ type: 'text', nullable: true })
   url: string | null;

@@ -2,7 +2,7 @@ import { BadRequestException, HttpException } from '@nestjs/common';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
-import { BUG_SEVERITIES, DEPLOY_ENVS, DEPLOY_STATUSES, SPEC_KINDS, TASK_ASSIGNEES, TASK_SIZES, TASK_STATUSES, TASK_TYPES } from '@hub/shared';
+import { BUG_SEVERITIES, DEPLOY_AUDIENCES, DEPLOY_ENVS, DEPLOY_STATUSES, SPEC_KINDS, TASK_ASSIGNEES, TASK_SIZES, TASK_STATUSES, TASK_TYPES } from '@hub/shared';
 import { AppsService } from '../apps/apps.service';
 import { DeploymentsService } from '../deployments/deployments.service';
 import { ReposService } from '../repos/repos.service';
@@ -275,7 +275,8 @@ export function createHubMcpServer(deps: HubMcpDeps): McpServer {
   server.registerTool(
     'record_deploy',
     {
-      description: 'GitHub에 남지 않는 배포를 기록한다(스토어 제출·심사 결과, 수동 배포). GitHub 배포 기록과 Actions 결과는 Hub가 자동으로 가져온다.',
+      description:
+        'GitHub에 남지 않는 배포를 기록한다(스토어 제출·심사 결과, 수동 배포). GitHub 배포 기록과 Actions 결과는 Hub가 자동으로 가져온다. 스토어 배포는 audience(누구에게 나갔는지)를 꼭 넣는다. Hub가 이것으로 앱 단계(테스트·배포)를 제안한다.',
       inputSchema: {
         app: z.string(),
         env: z.enum(DEPLOY_ENVS),
@@ -284,13 +285,19 @@ export function createHubMcpServer(deps: HubMcpDeps): McpServer {
         url: z.string().url().optional(),
         notes: z.string().optional(),
         repo: z.string().optional().describe('저장소 이름. 저장소가 하나뿐인 앱은 빼도 그 저장소로 남는다. 여러 개인데 빼면 앱 전체 기록이 된다'),
+        audience: z
+          .enum(DEPLOY_AUDIENCES)
+          .optional()
+          .describe(
+            '누구에게 나갔는지. internal: 내부 테스트(Play 내부 테스트, TestFlight 내부 테스터), closed: 비공개 테스트(Play 비공개 테스트·alpha, TestFlight 외부 테스터), public: 공개 출시(Play 프로덕션, App Store 출시). 스토어 등록정보·데이터 보안 같은 출시가 아닌 제출은 뺀다. 빼면 스토어 배포는 notes에서 짐작한다',
+          ),
       },
     },
-    ({ app, env, status, version, url, notes, repo }) =>
+    ({ app, env, status, version, url, notes, repo, audience }) =>
       run(async () => {
         const a = await apps.getByCode(app);
-        const d = await deployments.record(a, { env, status, version, url, notes, repoId: await repoIdOf(deps, app, repo) }, 'claude');
-        return { id: d.id, env: d.env, status: d.status };
+        const d = await deployments.record(a, { env, status, version, url, notes, audience, repoId: await repoIdOf(deps, app, repo) }, 'claude');
+        return { id: d.id, env: d.env, status: d.status, audience: d.audience };
       }),
   );
 
